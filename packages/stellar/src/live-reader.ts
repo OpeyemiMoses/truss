@@ -77,6 +77,16 @@ export interface LiveDeployedVaultSnapshot {
   positions: LiveVaultPositionBreakdown[];
 }
 
+export interface LiveTrssProtocolSnapshot {
+  trssTokenContractId: string;
+  trssCdpContractId: string;
+  trssTotalSupply: string;
+  totalDebt: string;
+  badDebt: string;
+  reserveXlmBalance: string;
+  reserveBlendUsdcBalance: string;
+}
+
 export interface LiveTestnetOverview {
   network: "TESTNET";
   passphrase: string;
@@ -87,6 +97,7 @@ export interface LiveTestnetOverview {
   blendReserves: LiveBlendReserveSnapshot[];
   soroswapPairs: LiveSoroswapPairSnapshot[];
   deployedVault: LiveDeployedVaultSnapshot | null;
+  trssProtocol: LiveTrssProtocolSnapshot | null;
   fetchedAt: string;
 }
 
@@ -359,6 +370,35 @@ export async function fetchLiveDeployedVaultSnapshot(
   };
 }
 
+export async function fetchLiveTrssProtocolSnapshot(
+  rpcUrl: string = DEFAULT_TESTNET_RPC_URL
+): Promise<LiveTrssProtocolSnapshot> {
+  await assertTestnetRpc(rpcUrl);
+  const server = new Server(rpcUrl);
+  const trssTokenId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken;
+  const trssCdpId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp;
+  const xlmId = VERIFIED_TESTNET_TOKENS.XLM.contractId;
+  const blendUsdcId = VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId;
+
+  const [trssSupply, totalDebt, badDebt, reserveXlm, reserveUsdc] = await Promise.all([
+    simulateRead<bigint>(server, trssTokenId, "total_supply"),
+    simulateRead<bigint>(server, trssCdpId, "total_debt"),
+    simulateRead<bigint>(server, trssCdpId, "bad_debt"),
+    simulateRead<bigint>(server, trssCdpId, "reserve_balance", [new Address(xlmId).toScVal()]),
+    simulateRead<bigint>(server, trssCdpId, "reserve_balance", [new Address(blendUsdcId).toScVal()]),
+  ]);
+
+  return {
+    trssTokenContractId: trssTokenId,
+    trssCdpContractId: trssCdpId,
+    trssTotalSupply: BigInt(trssSupply).toString(),
+    totalDebt: BigInt(totalDebt).toString(),
+    badDebt: BigInt(badDebt).toString(),
+    reserveXlmBalance: BigInt(reserveXlm).toString(),
+    reserveBlendUsdcBalance: BigInt(reserveUsdc).toString(),
+  };
+}
+
 export async function fetchLiveTestnetOverview(
   rpcUrl: string = DEFAULT_TESTNET_RPC_URL
 ): Promise<LiveTestnetOverview> {
@@ -369,11 +409,12 @@ export async function fetchLiveTestnetOverview(
     latestLedgerCloseTime?: string | number;
   };
 
-  const [oracles, blendReserves, soroswapPairs, deployedVault] = await Promise.all([
+  const [oracles, blendReserves, soroswapPairs, deployedVault, trssProtocol] = await Promise.all([
     fetchLiveReflectorPrices(rpcUrl),
     fetchLiveBlendReserves(rpcUrl),
     fetchLiveSoroswapPairs(rpcUrl),
     fetchLiveDeployedVaultSnapshot(rpcUrl).catch(() => null),
+    fetchLiveTrssProtocolSnapshot(rpcUrl).catch(() => null),
   ]);
 
   return {
@@ -386,6 +427,7 @@ export async function fetchLiveTestnetOverview(
     blendReserves,
     soroswapPairs,
     deployedVault,
+    trssProtocol,
     fetchedAt: new Date().toISOString(),
   };
 }

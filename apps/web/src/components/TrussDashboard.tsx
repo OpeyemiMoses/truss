@@ -269,6 +269,82 @@ export function TrussDashboard() {
           </div>
         </section>
 
+        {/* Live TRSS Liquidity & CDP Protocol State */}
+        {liveData?.trssProtocol && (
+          <section className="rounded-lg border border-sky-500/30 bg-[#0d121a] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-white">
+                    Live TRSS Collateralized Debt &amp; Stability Protocol (Stellar Testnet)
+                  </h2>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    Testnet Asset | No Real USD Value
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400 font-mono">
+                  TRSS Token:{" "}
+                  <a
+                    href={buildTestnetExplorerContractUrl(liveData.trssProtocol.trssTokenContractId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline"
+                  >
+                    {shortAddr(liveData.trssProtocol.trssTokenContractId)}
+                  </a>{" "}
+                  | CDP Engine:{" "}
+                  <a
+                    href={buildTestnetExplorerContractUrl(liveData.trssProtocol.trssCdpContractId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline"
+                  >
+                    {shortAddr(liveData.trssProtocol.trssCdpContractId)}
+                  </a>
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-emerald-300">
+                Permissionless Liquidation &amp; Reserve Redemption Live
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  TRSS Circulating Supply
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  {formatBaseUnits(liveData.trssProtocol.trssTotalSupply, 7, 4)} TRSS
+                </div>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Total Protocol Debt
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  {formatBaseUnits(liveData.trssProtocol.totalDebt, 7, 4)} TRSS
+                </div>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  On-Chain Stability Reserve (XLM)
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  {formatBaseUnits(liveData.trssProtocol.reserveXlmBalance, 7, 4)} XLM
+                </div>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Recognized Bad Debt
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-emerald-400">
+                  {formatBaseUnits(liveData.trssProtocol.badDebt, 7, 4)} TRSS
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Live Deployed TRUSS Phase 2 Strategy Vault */}
         {liveData?.deployedVault && (
           <section className="rounded-lg border border-emerald-500/30 bg-[#0d1418] p-5 space-y-4">

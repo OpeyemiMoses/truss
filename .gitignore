@@ -9,6 +9,7 @@ build/
 out/
 target/
 *.wasm
+test_snapshots/
 
 # Environment & secrets
 .env

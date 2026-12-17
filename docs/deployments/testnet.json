@@ -12,7 +12,11 @@
     "truss_strategy_vault_wasm_hash": "7a6b53f902c58fcc6caff29e99e187ae92564f37edd0659b1917fae4e2b0759a",
     "demo_strategy_vault": "CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN",
     "soroswap_adapter": "CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH",
-    "multi_venue_strategy_vault": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL"
+    "multi_venue_strategy_vault": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
+    "trss_token": "CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL",
+    "trss_cdp": "CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347",
+    "cdp_collateral_vault": "CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU",
+    "liquidation_demo_vault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L"
   },
   "explorerLinks": {
     "truss_core": "https://stellar.expert/explorer/testnet/contract/CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
@@ -28,7 +32,15 @@
     "phase3SwapTx": "https://stellar.expert/explorer/testnet/tx/270a4f35145519eaadfd208e877201193e92e47c3cb8004a19186ad5262f2c17",
     "phase3AllocUsdcTx": "https://stellar.expert/explorer/testnet/tx/53e2572fdc20958f655ca18a9d3d01df0ca18a4171225c2fa198d51a6f041ac7",
     "phase3AllocXlmTx": "https://stellar.expert/explorer/testnet/tx/68200b9606c535a544b4a3f22338d48f73489f2fbcbe047a7378609fc0002f76",
-    "phase3AutoUnwindRedeemTx": "https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b"
+    "phase3AutoUnwindRedeemTx": "https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b",
+    "trss_token": "https://stellar.expert/explorer/testnet/contract/CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL",
+    "trss_cdp": "https://stellar.expert/explorer/testnet/contract/CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347",
+    "phase4LockBorrowTx": "https://stellar.expert/explorer/testnet/tx/c5676f30a894f4a9cefda3ebad63a035f5b06f1c5ce0dc3a4de4babf634612f8",
+    "phase4TransferTrssTx": "https://stellar.expert/explorer/testnet/tx/8aa0aa2f3c2db7cec84f914b728b1c2db68d2ce07210f4abc7fd7b99aa725fe6",
+    "phase4RepayReleaseTx": "https://stellar.expert/explorer/testnet/tx/d6dd7272bfd5996044b8b2f28710b7780d015e099e099386f97dd1df672b2c8e",
+    "phase4FundReserveTx": "https://stellar.expert/explorer/testnet/tx/ac1b3cc64e41373edab4198fd89ca5be4f5ebc1d8b6844ef2e9fa514c166655e",
+    "phase4RedeemReserveTx": "https://stellar.expert/explorer/testnet/tx/73a873119712765c9b464928ac1772dd30b709d17674084da98a3bf55dff183e",
+    "phase4LiquidationTx": "https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
@@ -41,7 +53,7 @@
     "redeemedXlmStroops": "499999995",
     "postRedeemNavUsd1e14": "607036941178319"
   },
-  "updatedAt": "2026-12-17T23:34:02.109Z",
+  "updatedAt": "2026-12-17T23:45:13.179Z",
   "phase3LiveVerification": {
     "multiVaultId": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
     "depositedXlmStroops": "1000000000",
@@ -99,5 +111,25 @@
         "deployed_amount": "120996308"
       }
     ]
+  },
+  "phase4LiveVerification": {
+    "liquidatorAddress": "GD4J2PXH4TKJKBH4FXOHNWD2MIHPNDXW573BQV3DMRWOTPUQDBLPUKUZ",
+    "cdpCollateralVault": "CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU",
+    "liquidationDemoVault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L",
+    "postLockMutationGuardBlocked": true,
+    "borrowedTrss": "100000000",
+    "transferredTrssToSecondWallet": "20000000",
+    "repaidAndBurnedTrss": "40000000",
+    "releasedShares": "47621557",
+    "stabilityReserveFundedXlm": "1000000000",
+    "redeemedReserveTrss": "20000000",
+    "redeemedReserveXlmOut": "167151190",
+    "liquidationPreHealthFactor1e7": "8844007",
+    "liquidationBurnedTrss": "70000000",
+    "liquidationDeliveredXlmToLiquidator": "617367454",
+    "finalTrssSupply": "40000000",
+    "finalTotalDebt": "60000004",
+    "finalBadDebt": "0",
+    "finalReserveXlm": "832848810"
   }
 }
