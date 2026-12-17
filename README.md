@@ -47,9 +47,18 @@ truss/
 
 ---
 
-## Verified Live Testnet Dependencies
+## Verified Live Testnet Dependencies & Deployments
 
-See [docs/integrations/COMPATIBILITY_MATRIX.md](docs/integrations/COMPATIBILITY_MATRIX.md) for full RPC-verified addresses, TTLs, reserve utilization, and SAC token alignment (`NATIVE_XLM_SAC`, `BLEND_USDC`, `CIRCLE_USDC`).
+- External verified protocols (Blend v2, DeFindex, Soroswap, Reflector): see [docs/integrations/COMPATIBILITY_MATRIX.md](docs/integrations/COMPATIBILITY_MATRIX.md).
+- Live Phase 2 TRUSS Testnet deployments (verified on-chain with real XLM deposit, Reflector NAV valuation, and redemption): see [docs/deployments/testnet.json](docs/deployments/testnet.json).
+
+| Deployed TRUSS Contract (Phase 2) | Stellar Testnet Contract ID |
+|---|---|
+| `truss_core` | `CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7` |
+| `truss_factory` | `CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S` |
+| `blend_adapter` | `CBF2MKKOMJMR37ADVEHY6VBU45UBHTZDUYI4F6Y3JHMEOX7XCQDM4RAM` |
+| `defindex_adapter` | `CD2TASM3MYQM4V7PY54GKGBUI7NJJF3V2PJUAA55OTB6AEJSSQAPKQQH` |
+| `demo_strategy_vault` (isolated vault) | `CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN` |
 
 ---
 

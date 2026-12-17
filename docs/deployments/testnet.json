@@ -1,0 +1,34 @@
+{
+  "network": "TESTNET",
+  "passphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "deployedAt": "2026-12-17T23:15:51.989Z",
+  "deployerAddress": "GBLHLDWARSWNO3SW5TF3ZGPV64ZKGEWCZLVZB34FK43HWCGWS3SQAZR3",
+  "contracts": {
+    "truss_core": "CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
+    "truss_factory": "CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S",
+    "blend_adapter": "CBF2MKKOMJMR37ADVEHY6VBU45UBHTZDUYI4F6Y3JHMEOX7XCQDM4RAM",
+    "defindex_adapter": "CD2TASM3MYQM4V7PY54GKGBUI7NJJF3V2PJUAA55OTB6AEJSSQAPKQQH",
+    "truss_strategy_vault_wasm_hash": "22d1f9edd845fdef6c541e8cad76e9891c31a7c80ef7ea66cbf49a81044a9c3d",
+    "demo_strategy_vault": "CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN"
+  },
+  "explorerLinks": {
+    "truss_core": "https://stellar.expert/explorer/testnet/contract/CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
+    "truss_factory": "https://stellar.expert/explorer/testnet/contract/CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S",
+    "demo_strategy_vault": "https://stellar.expert/explorer/testnet/contract/CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN",
+    "createVaultTx": "https://stellar.expert/explorer/testnet/tx/284d63bdbef05a8d8b2f86ea73ef8028f52afb9bcc05f534d6fc167dbf8839fe",
+    "depositTx": "https://stellar.expert/explorer/testnet/tx/7014e5eb940c7c5ddf63401887b772a2ec1cf1a6c3a003d947b2bbdc8396139c",
+    "redeemTx": "https://stellar.expert/explorer/testnet/tx/b54b359f0cc11bbe40f6368fee100725fdc375877c648d773470e1724ee32a9c"
+  },
+  "liveVerification": {
+    "isValidVaultProvenance": true,
+    "isCollateralEligible": true,
+    "depositedXlmStroops": "1000000000",
+    "mintedShares": "121407387",
+    "liveNavUsd1e14": "1214073870215900",
+    "liveSharePriceUsd1e14": "100000000017637",
+    "redeemedShares": "60703693",
+    "redeemedXlmStroops": "499999995",
+    "postRedeemNavUsd1e14": "607036941178319"
+  }
+}

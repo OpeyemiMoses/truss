@@ -16,4 +16,9 @@ impl DefindexAdapterContract {
     pub fn is_instant_withdrawal(_env: Env, _venue: Address) -> bool {
         true
     }
+
+    /// Phase 3 will query live DeFindex vault shares and underlying conversion.
+    pub fn underlying_value(_env: Env, _vault: Address, _venue: Address, _asset: Address) -> i128 {
+        0
+    }
 }

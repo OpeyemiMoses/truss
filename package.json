@@ -14,7 +14,7 @@
     "check:testnet": "node scripts/checks/verify-testnet.mjs",
     "check:network-guard": "node scripts/checks/network-guard-check.mjs",
     "check:no-em-dash": "node scripts/checks/no-em-dash.mjs",
-    "check:all": "pnpm check:no-em-dash && pnpm check:network-guard && pnpm typecheck && pnpm test:ts && pnpm test:contracts"
+    "check:all": "pnpm check:no-em-dash && pnpm check:network-guard && pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm typecheck && pnpm test:ts && pnpm test:contracts"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "^14.0.0",

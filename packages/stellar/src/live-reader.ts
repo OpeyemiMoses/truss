@@ -9,6 +9,7 @@ import {
 import { Server } from "@stellar/stellar-sdk/rpc";
 import {
   DEFAULT_TESTNET_RPC_URL,
+  DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   STELLAR_TESTNET_PASSPHRASE,
   VERIFIED_TESTNET_PROTOCOLS,
   VERIFIED_TESTNET_TOKENS,
@@ -49,6 +50,22 @@ export interface LiveSoroswapPairSnapshot {
   reserve1: string;
 }
 
+export interface LiveDeployedVaultSnapshot {
+  vaultContractId: string;
+  factoryContractId: string;
+  coreContractId: string;
+  name: string;
+  symbol: string;
+  totalSupplyShares: string;
+  navUsd1e14: string;
+  navUsdFormatted: string;
+  sharePriceUsd1e14: string;
+  sharePriceUsdFormatted: string;
+  isValidVaultProvenance: boolean;
+  isCollateralEligible: boolean;
+  strategyCount: number;
+}
+
 export interface LiveTestnetOverview {
   network: "TESTNET";
   passphrase: string;
@@ -58,6 +75,7 @@ export interface LiveTestnetOverview {
   oracles: LiveOracleQuote[];
   blendReserves: LiveBlendReserveSnapshot[];
   soroswapPairs: LiveSoroswapPairSnapshot[];
+  deployedVault: LiveDeployedVaultSnapshot | null;
   fetchedAt: string;
 }
 
@@ -248,6 +266,55 @@ export async function fetchLiveSoroswapPairs(
   );
 }
 
+export async function fetchLiveDeployedVaultSnapshot(
+  rpcUrl: string = DEFAULT_TESTNET_RPC_URL,
+  vaultId: string = DEPLOYED_TRUSS_TESTNET_CONTRACTS.demoStrategyVault
+): Promise<LiveDeployedVaultSnapshot> {
+  await assertTestnetRpc(rpcUrl);
+  const server = new Server(rpcUrl);
+  const factoryId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussFactory;
+  const coreId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCore;
+
+  const [
+    name,
+    symbol,
+    totalSupply,
+    navUsd,
+    sharePriceUsd,
+    isValid,
+    isEligible,
+    strategyCount,
+  ] = await Promise.all([
+    simulateRead<string>(server, vaultId, "name"),
+    simulateRead<string>(server, vaultId, "symbol"),
+    simulateRead<bigint>(server, vaultId, "total_supply"),
+    simulateRead<bigint>(server, vaultId, "nav_usd"),
+    simulateRead<bigint>(server, vaultId, "share_price_usd"),
+    simulateRead<boolean>(server, factoryId, "is_valid_vault", [new Address(vaultId).toScVal()]),
+    simulateRead<boolean>(server, vaultId, "is_collateral_eligible"),
+    simulateRead<bigint>(server, factoryId, "strategy_count"),
+  ]);
+
+  const navBig = BigInt(navUsd);
+  const priceBig = BigInt(sharePriceUsd);
+
+  return {
+    vaultContractId: vaultId,
+    factoryContractId: factoryId,
+    coreContractId: coreId,
+    name: String(name),
+    symbol: String(symbol),
+    totalSupplyShares: BigInt(totalSupply).toString(),
+    navUsd1e14: navBig.toString(),
+    navUsdFormatted: formatScaled(navBig, 14, 6),
+    sharePriceUsd1e14: priceBig.toString(),
+    sharePriceUsdFormatted: formatScaled(priceBig, 14, 6),
+    isValidVaultProvenance: Boolean(isValid),
+    isCollateralEligible: Boolean(isEligible),
+    strategyCount: Number(strategyCount),
+  };
+}
+
 export async function fetchLiveTestnetOverview(
   rpcUrl: string = DEFAULT_TESTNET_RPC_URL
 ): Promise<LiveTestnetOverview> {
@@ -258,10 +325,11 @@ export async function fetchLiveTestnetOverview(
     latestLedgerCloseTime?: string | number;
   };
 
-  const [oracles, blendReserves, soroswapPairs] = await Promise.all([
+  const [oracles, blendReserves, soroswapPairs, deployedVault] = await Promise.all([
     fetchLiveReflectorPrices(rpcUrl),
     fetchLiveBlendReserves(rpcUrl),
     fetchLiveSoroswapPairs(rpcUrl),
+    fetchLiveDeployedVaultSnapshot(rpcUrl).catch(() => null),
   ]);
 
   return {
@@ -273,6 +341,7 @@ export async function fetchLiveTestnetOverview(
     oracles,
     blendReserves,
     soroswapPairs,
+    deployedVault,
     fetchedAt: new Date().toISOString(),
   };
 }

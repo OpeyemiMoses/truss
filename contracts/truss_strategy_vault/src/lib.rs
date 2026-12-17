@@ -1,10 +1,24 @@
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Vec};
+use soroban_sdk::{
+    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, token,
+    Address, Env, String, Symbol, Vec,
+};
 
 pub const TOTAL_BPS: u32 = 10_000;
+pub const SHARE_DECIMALS: u32 = 7;
+pub const SHARE_SCALE: i128 = 10_000_000; // 1.0 share (1e7)
+pub const USD_SCALE: i128 = 100_000_000_000_000; // $1.00 (1e14, matches Reflector)
+
+// Virtual shares/assets offset (equivalent to decimals_offset) to prevent first-depositor inflation attacks.
+// Initial share price = VIRTUAL_NAV_USD * SHARE_SCALE / VIRTUAL_SHARES = 1e14 ($1.000000).
+pub const VIRTUAL_SHARES: i128 = 1_000_000; // 0.1 virtual share
+pub const VIRTUAL_NAV_USD: i128 = 10_000_000_000_000; // $0.10 virtual NAV
+
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND_TO: u32 = 518_400;
+const PERSISTENT_TTL_THRESHOLD: u32 = 51_840;
+const PERSISTENT_TTL_EXTEND_TO: u32 = 1_555_200;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -15,8 +29,19 @@ pub enum VaultError {
     InvalidAllocations = 3,
     CollateralLocked = 4,
     InsufficientUnlockedShares = 5,
-    UnauthorizedCdp = 6,
+    Unauthorized = 6,
     InvalidAmount = 7,
+    ProtocolPaused = 8,
+    UnsupportedAsset = 9,
+    UnsupportedAdapter = 10,
+    OraclePriceMissing = 11,
+    StaleOraclePrice = 12,
+    SlippageExceeded = 13,
+    InsufficientBalance = 14,
+    InsufficientAllowance = 15,
+    AllowanceExpired = 16,
+    InsufficientLiquidity = 17,
+    MathOverflow = 18,
 }
 
 #[contracttype]
@@ -29,16 +54,71 @@ pub struct AllocationTarget {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AllowanceValue {
+    pub amount: i128,
+    pub expiration_ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreAssetConfig {
+    pub asset: Address,
+    pub reflector_symbol: Symbol,
+    pub enabled: bool,
+    pub decimals: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum OracleAsset {
+    Stellar(Address),
+    Other(Symbol),
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceData {
+    pub price: i128,
+    pub timestamp: u64,
+}
+
+#[contractclient(name = "TrussCoreClient")]
+pub trait TrussCoreInterface {
+    fn is_global_paused(env: Env) -> bool;
+    fn oracle(env: Env) -> Address;
+    fn max_staleness_secs(env: Env) -> u64;
+    fn get_asset(env: Env, asset: Address) -> Option<CoreAssetConfig>;
+    fn is_adapter_allowed(env: Env, adapter: Address) -> bool;
+    fn is_adapter_collateral_eligible(env: Env, adapter: Address) -> bool;
+}
+
+#[contractclient(name = "ReflectorClient")]
+pub trait ReflectorOracleInterface {
+    fn decimals(env: Env) -> u32;
+    fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData>;
+}
+
+#[contractclient(name = "YieldAdapterClient")]
+pub trait YieldAdapterInterface {
+    fn underlying_value(env: Env, vault: Address, venue: Address, asset: Address) -> i128;
+    fn is_instant_withdrawal(env: Env, venue: Address) -> bool;
+}
+
+#[contracttype]
 #[derive(Clone)]
 enum DataKey {
     Owner,
     Core,
     Cdp,
+    Name,
+    Symbol,
     BaseAsset,
     Allocations,
     TotalShares,
     LockedShares,
     Balance(Address),
+    Allowance(Address, Address),
 }
 
 fn extend_instance_ttl(env: &Env) {
@@ -47,11 +127,38 @@ fn extend_instance_ttl(env: &Env) {
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
 }
 
-fn validate_allocations(allocations: &Vec<AllocationTarget>) -> Result<(), VaultError> {
+fn extend_persistent_ttl(env: &Env, key: &DataKey) {
+    if env.storage().persistent().has(key) {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+    }
+}
+
+fn pow10(exp: u32) -> Result<i128, VaultError> {
+    10i128.checked_pow(exp).ok_or(VaultError::MathOverflow)
+}
+
+fn mul_div_down(a: i128, b: i128, denom: i128) -> Result<i128, VaultError> {
+    if denom <= 0 {
+        return Err(VaultError::MathOverflow);
+    }
+    let prod = a.checked_mul(b).ok_or(VaultError::MathOverflow)?;
+    Ok(prod / denom)
+}
+
+fn validate_allocations(
+    env: &Env,
+    core_addr: &Address,
+    allocations: &Vec<AllocationTarget>,
+) -> Result<(), VaultError> {
     if allocations.is_empty() || allocations.len() > 8 {
         return Err(VaultError::InvalidAllocations);
     }
+    let core = TrussCoreClient::new(env, core_addr);
+    let self_addr = env.current_contract_address();
     let mut total: u32 = 0;
+
     for a in allocations.iter() {
         if a.target_bps == 0 {
             return Err(VaultError::InvalidAllocations);
@@ -59,7 +166,20 @@ fn validate_allocations(allocations: &Vec<AllocationTarget>) -> Result<(), Vault
         total = total
             .checked_add(a.target_bps)
             .ok_or(VaultError::InvalidAllocations)?;
+
+        let asset_cfg = core
+            .get_asset(&a.asset)
+            .ok_or(VaultError::UnsupportedAsset)?;
+        if !asset_cfg.enabled {
+            return Err(VaultError::UnsupportedAsset);
+        }
+
+        // Allow self-custody idle allocation (adapter == vault) or allowlisted external adapter.
+        if a.adapter != self_addr && !core.is_adapter_allowed(&a.adapter) {
+            return Err(VaultError::UnsupportedAdapter);
+        }
     }
+
     if total != TOTAL_BPS {
         return Err(VaultError::InvalidAllocations);
     }
@@ -71,36 +191,242 @@ pub struct TrussStrategyVaultContract;
 
 #[contractimpl]
 impl TrussStrategyVaultContract {
-    pub fn initialize(
+    pub fn __constructor(
         env: Env,
         owner: Address,
         core: Address,
         cdp: Address,
+        name: String,
+        symbol: String,
         base_asset: Address,
         allocations: Vec<AllocationTarget>,
-    ) -> Result<(), VaultError> {
-        if env.storage().instance().has(&DataKey::Owner) {
-            return Err(VaultError::AlreadyInitialized);
+    ) {
+        let core_client = TrussCoreClient::new(&env, &core);
+        if core_client.is_global_paused() {
+            panic!("protocol paused");
         }
-        owner.require_auth();
-        validate_allocations(&allocations)?;
+        let base_cfg = core_client
+            .get_asset(&base_asset)
+            .expect("unsupported base asset");
+        if !base_cfg.enabled {
+            panic!("base asset disabled");
+        }
+        validate_allocations(&env, &core, &allocations).expect("invalid allocations");
 
         env.storage().instance().set(&DataKey::Owner, &owner);
         env.storage().instance().set(&DataKey::Core, &core);
         env.storage().instance().set(&DataKey::Cdp, &cdp);
+        env.storage().instance().set(&DataKey::Name, &name);
+        env.storage().instance().set(&DataKey::Symbol, &symbol);
         env.storage().instance().set(&DataKey::BaseAsset, &base_asset);
         env.storage().instance().set(&DataKey::Allocations, &allocations);
         env.storage().instance().set(&DataKey::TotalShares, &0i128);
         env.storage().instance().set(&DataKey::LockedShares, &0i128);
         extend_instance_ttl(&env);
+    }
+
+    // --- SEP-41 Strategy Share Token Interface ---
+
+    pub fn decimals(_env: Env) -> u32 {
+        SHARE_DECIMALS
+    }
+
+    pub fn name(env: Env) -> String {
+        env.storage()
+            .instance()
+            .get(&DataKey::Name)
+            .unwrap_or_else(|| String::from_str(&env, "TRUSS Strategy Share"))
+    }
+
+    pub fn symbol(env: Env) -> String {
+        env.storage()
+            .instance()
+            .get(&DataKey::Symbol)
+            .unwrap_or_else(|| String::from_str(&env, "tSHARE"))
+    }
+
+    pub fn total_supply(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::TotalShares)
+            .unwrap_or(0)
+    }
+
+    pub fn balance(env: Env, id: Address) -> i128 {
+        let key = DataKey::Balance(id);
+        extend_persistent_ttl(&env, &key);
+        env.storage().persistent().get(&key).unwrap_or(0)
+    }
+
+    pub fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        let key = DataKey::Allowance(from, spender);
+        match env.storage().temporary().get::<DataKey, AllowanceValue>(&key) {
+            Some(val) if val.expiration_ledger >= env.ledger().sequence() => val.amount,
+            _ => 0,
+        }
+    }
+
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        expiration_ledger: u32,
+    ) -> Result<(), VaultError> {
+        from.require_auth();
+        if amount < 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        if amount > 0 && expiration_ledger < env.ledger().sequence() {
+            return Err(VaultError::AllowanceExpired);
+        }
+        let key = DataKey::Allowance(from, spender);
+        env.storage().temporary().set(
+            &key,
+            &AllowanceValue {
+                amount,
+                expiration_ledger,
+            },
+        );
+        extend_instance_ttl(&env);
         Ok(())
     }
 
-    /// Updating allocations is blocked while any shares are locked as TRSS collateral.
-    pub fn set_allocations(
+    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) -> Result<(), VaultError> {
+        from.require_auth();
+        Self::move_shares(&env, &from, &to, amount)
+    }
+
+    pub fn transfer_from(
         env: Env,
-        allocations: Vec<AllocationTarget>,
+        spender: Address,
+        from: Address,
+        to: Address,
+        amount: i128,
     ) -> Result<(), VaultError> {
+        spender.require_auth();
+        if amount < 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let allowed = Self::allowance(env.clone(), from.clone(), spender.clone());
+        if allowed < amount {
+            return Err(VaultError::InsufficientAllowance);
+        }
+        let key = DataKey::Allowance(from.clone(), spender);
+        if let Some(mut val) = env.storage().temporary().get::<DataKey, AllowanceValue>(&key) {
+            val.amount -= amount;
+            env.storage().temporary().set(&key, &val);
+        }
+        Self::move_shares(&env, &from, &to, amount)
+    }
+
+    // --- Strategy NAV, Share Pricing, Deposit & Redemption ---
+
+    /// Computes live 14-decimal USD NAV directly from on-chain token balances,
+    /// allowlisted adapter positions, and live Reflector SEP-40 oracle prices.
+    pub fn nav_usd(env: Env) -> Result<i128, VaultError> {
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let base_asset: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::BaseAsset)
+            .ok_or(VaultError::NotInitialized)?;
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+
+        let self_addr = env.current_contract_address();
+
+        // Collect unique tracked assets (base_asset + allocation assets)
+        let mut unique_assets: Vec<Address> = Vec::new(&env);
+        unique_assets.push_back(base_asset);
+        for a in allocations.iter() {
+            if !unique_assets.contains(&a.asset) {
+                unique_assets.push_back(a.asset.clone());
+            }
+        }
+
+        let mut total_nav_usd: i128 = 0;
+
+        // 1. Value idle on-chain asset balances held by this vault
+        for asset in unique_assets.iter() {
+            let idle_bal = token::Client::new(&env, &asset).balance(&self_addr);
+            if idle_bal > 0 {
+                let usd = Self::asset_amount_to_usd(&env, &core_addr, &asset, idle_bal)?;
+                total_nav_usd = total_nav_usd
+                    .checked_add(usd)
+                    .ok_or(VaultError::MathOverflow)?;
+            }
+        }
+
+        // 2. Value external positions through allowlisted adapters
+        for alloc in allocations.iter() {
+            if alloc.adapter != self_addr {
+                let ext_amount = YieldAdapterClient::new(&env, &alloc.adapter)
+                    .underlying_value(&self_addr, &alloc.venue, &alloc.asset);
+                if ext_amount > 0 {
+                    let usd =
+                        Self::asset_amount_to_usd(&env, &core_addr, &alloc.asset, ext_amount)?;
+                    total_nav_usd = total_nav_usd
+                        .checked_add(usd)
+                        .ok_or(VaultError::MathOverflow)?;
+                }
+            }
+        }
+
+        Ok(total_nav_usd)
+    }
+
+    /// Returns current share price in 14-decimal USD per 1.0 share (1e7 base units).
+    pub fn share_price_usd(env: Env) -> Result<i128, VaultError> {
+        let nav = Self::nav_usd(env.clone())?;
+        let supply = Self::total_supply(env);
+        let eff_nav = nav
+            .checked_add(VIRTUAL_NAV_USD)
+            .ok_or(VaultError::MathOverflow)?;
+        let eff_shares = supply
+            .checked_add(VIRTUAL_SHARES)
+            .ok_or(VaultError::MathOverflow)?;
+        mul_div_down(eff_nav, SHARE_SCALE, eff_shares)
+    }
+
+    /// Preview shares minted for depositing `amount` of `asset` (rounds down conservatively).
+    pub fn preview_deposit(env: Env, asset: Address, amount: i128) -> Result<i128, VaultError> {
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let nav_before = Self::nav_usd(env.clone())?;
+        let deposit_usd = Self::asset_amount_to_usd(&env, &core_addr, &asset, amount)?;
+        let supply = Self::total_supply(env);
+
+        let eff_shares = supply
+            .checked_add(VIRTUAL_SHARES)
+            .ok_or(VaultError::MathOverflow)?;
+        let eff_nav = nav_before
+            .checked_add(VIRTUAL_NAV_USD)
+            .ok_or(VaultError::MathOverflow)?;
+        mul_div_down(deposit_usd, eff_shares, eff_nav)
+    }
+
+    /// Owner deposits an approved Testnet asset and receives unified strategy shares
+    /// valued via live Reflector SEP-40 prices with virtual-share inflation protection.
+    pub fn deposit(
+        env: Env,
+        asset: Address,
+        amount: i128,
+        min_shares_out: i128,
+    ) -> Result<i128, VaultError> {
         let owner: Address = env
             .storage()
             .instance()
@@ -108,18 +434,171 @@ impl TrussStrategyVaultContract {
             .ok_or(VaultError::NotInitialized)?;
         owner.require_auth();
 
-        let locked: i128 = env
+        let core_addr: Address = env
             .storage()
             .instance()
-            .get(&DataKey::LockedShares)
-            .unwrap_or(0);
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        if TrussCoreClient::new(&env, &core_addr).is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        if !Self::is_tracked_asset(&env, &asset)? {
+            return Err(VaultError::UnsupportedAsset);
+        }
+
+        // Calculate shares BEFORE transferring tokens in so nav_before excludes this deposit.
+        let shares = Self::preview_deposit(env.clone(), asset.clone(), amount)?;
+        if shares <= 0 || shares < min_shares_out {
+            return Err(VaultError::SlippageExceeded);
+        }
+
+        // Transfer real Testnet token from owner into this isolated vault.
+        let vault_addr = env.current_contract_address();
+        token::Client::new(&env, &asset).transfer(&owner, &vault_addr, &amount);
+
+        // Mint strategy shares to owner.
+        let bal_key = DataKey::Balance(owner.clone());
+        let cur_bal: i128 = env.storage().persistent().get(&bal_key).unwrap_or(0);
+        let new_bal = cur_bal.checked_add(shares).ok_or(VaultError::MathOverflow)?;
+        env.storage().persistent().set(&bal_key, &new_bal);
+        extend_persistent_ttl(&env, &bal_key);
+
+        let new_supply = Self::total_supply(env.clone())
+            .checked_add(shares)
+            .ok_or(VaultError::MathOverflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalShares, &new_supply);
+        extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("deposit")),
+            (owner, asset, amount, shares),
+        );
+        Ok(shares)
+    }
+
+    /// Redeems `shares` for idle `out_asset` at live Reflector valuation (rounds down).
+    /// Callable by the owner (for unlocked shares) or by `trss_cdp` (for liquidated shares).
+    pub fn redeem(
+        env: Env,
+        caller: Address,
+        shares: i128,
+        out_asset: Address,
+        min_amount_out: i128,
+    ) -> Result<i128, VaultError> {
+        caller.require_auth();
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        let cdp: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Cdp)
+            .ok_or(VaultError::NotInitialized)?;
+        if caller != owner && caller != cdp {
+            return Err(VaultError::Unauthorized);
+        }
+        if shares <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let caller_bal = Self::balance(env.clone(), caller.clone());
+        if caller_bal < shares {
+            return Err(VaultError::InsufficientBalance);
+        }
+        if caller == owner {
+            let locked = Self::locked_shares(env.clone());
+            if caller_bal - shares < locked {
+                return Err(VaultError::InsufficientUnlockedShares);
+            }
+        }
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let nav = Self::nav_usd(env.clone())?;
+        let supply = Self::total_supply(env.clone());
+
+        let eff_nav = nav
+            .checked_add(VIRTUAL_NAV_USD)
+            .ok_or(VaultError::MathOverflow)?;
+        let eff_shares = supply
+            .checked_add(VIRTUAL_SHARES)
+            .ok_or(VaultError::MathOverflow)?;
+        let redeem_usd = mul_div_down(shares, eff_nav, eff_shares)?;
+        let out_amount = Self::usd_to_asset_amount(&env, &core_addr, &out_asset, redeem_usd)?;
+
+        if out_amount <= 0 || out_amount < min_amount_out {
+            return Err(VaultError::SlippageExceeded);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let token_client = token::Client::new(&env, &out_asset);
+        let idle_available = token_client.balance(&vault_addr);
+        if idle_available < out_amount {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        // Burn shares before external token transfer.
+        let bal_key = DataKey::Balance(caller.clone());
+        env.storage()
+            .persistent()
+            .set(&bal_key, &(caller_bal - shares));
+        extend_persistent_ttl(&env, &bal_key);
+
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalShares, &(supply - shares));
+        extend_instance_ttl(&env);
+
+        token_client.transfer(&vault_addr, &caller, &out_amount);
+
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("redeem")),
+            (caller, shares, out_asset, out_amount),
+        );
+        Ok(out_amount)
+    }
+
+    // --- Allocation Management & Collateral-Lock Safety ---
+
+    /// Updating allocations is blocked while any shares are locked as TRSS collateral.
+    pub fn set_allocations(env: Env, allocations: Vec<AllocationTarget>) -> Result<(), VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        let locked = Self::locked_shares(env.clone());
         if locked > 0 {
             return Err(VaultError::CollateralLocked);
         }
 
-        validate_allocations(&allocations)?;
-        env.storage().instance().set(&DataKey::Allocations, &allocations);
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        validate_allocations(&env, &core_addr, &allocations)?;
+
+        env.storage()
+            .instance()
+            .set(&DataKey::Allocations, &allocations);
         extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("allocs")),
+            (owner, allocations.len()),
+        );
         Ok(())
     }
 
@@ -134,15 +613,47 @@ impl TrussStrategyVaultContract {
         if new_locked < 0 {
             return Err(VaultError::InvalidAmount);
         }
-        env.storage().instance().set(&DataKey::LockedShares, &new_locked);
+        env.storage()
+            .instance()
+            .set(&DataKey::LockedShares, &new_locked);
         extend_instance_ttl(&env);
         Ok(())
+    }
+
+    /// True only if every external allocation uses an allowlisted instant-liquidity collateral adapter.
+    pub fn is_collateral_eligible(env: Env) -> Result<bool, VaultError> {
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+        let core = TrussCoreClient::new(&env, &core_addr);
+        let self_addr = env.current_contract_address();
+
+        for alloc in allocations.iter() {
+            if alloc.adapter != self_addr && !core.is_adapter_collateral_eligible(&alloc.adapter) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn owner(env: Env) -> Result<Address, VaultError> {
         env.storage()
             .instance()
             .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)
+    }
+
+    pub fn base_asset(env: Env) -> Result<Address, VaultError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::BaseAsset)
             .ok_or(VaultError::NotInitialized)
     }
 
@@ -159,77 +670,453 @@ impl TrussStrategyVaultContract {
             .get(&DataKey::Allocations)
             .unwrap_or(Vec::new(&env))
     }
+
+    // --- Internal Helpers ---
+
+    fn is_tracked_asset(env: &Env, asset: &Address) -> Result<bool, VaultError> {
+        let base_asset: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::BaseAsset)
+            .ok_or(VaultError::NotInitialized)?;
+        if &base_asset == asset {
+            return Ok(true);
+        }
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(env));
+        for a in allocations.iter() {
+            if &a.asset == asset {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn fetch_fresh_price(
+        env: &Env,
+        core_addr: &Address,
+        asset: &Address,
+    ) -> Result<(i128, u32), VaultError> {
+        let core = TrussCoreClient::new(env, core_addr);
+        let cfg = core.get_asset(asset).ok_or(VaultError::UnsupportedAsset)?;
+        if !cfg.enabled {
+            return Err(VaultError::UnsupportedAsset);
+        }
+
+        let oracle_addr = core.oracle();
+        let max_stale = core.max_staleness_secs();
+        let oracle = ReflectorClient::new(env, &oracle_addr);
+        let price_data = oracle
+            .lastprice(&OracleAsset::Other(cfg.reflector_symbol))
+            .ok_or(VaultError::OraclePriceMissing)?;
+
+        if price_data.price <= 0 {
+            return Err(VaultError::OraclePriceMissing);
+        }
+
+        let now = env.ledger().timestamp();
+        if now > price_data.timestamp && (now - price_data.timestamp) > max_stale {
+            return Err(VaultError::StaleOraclePrice);
+        }
+
+        Ok((price_data.price, cfg.decimals))
+    }
+
+    fn asset_amount_to_usd(
+        env: &Env,
+        core_addr: &Address,
+        asset: &Address,
+        amount: i128,
+    ) -> Result<i128, VaultError> {
+        let (price_1e14, decimals) = Self::fetch_fresh_price(env, core_addr, asset)?;
+        let scale = pow10(decimals)?;
+        mul_div_down(amount, price_1e14, scale)
+    }
+
+    fn usd_to_asset_amount(
+        env: &Env,
+        core_addr: &Address,
+        asset: &Address,
+        usd_1e14: i128,
+    ) -> Result<i128, VaultError> {
+        let (price_1e14, decimals) = Self::fetch_fresh_price(env, core_addr, asset)?;
+        let scale = pow10(decimals)?;
+        mul_div_down(usd_1e14, scale, price_1e14)
+    }
+
+    fn move_shares(
+        env: &Env,
+        from: &Address,
+        to: &Address,
+        amount: i128,
+    ) -> Result<(), VaultError> {
+        if amount < 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        let cdp: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Cdp)
+            .ok_or(VaultError::NotInitialized)?;
+
+        let from_key = DataKey::Balance(from.clone());
+        let from_bal: i128 = env.storage().persistent().get(&from_key).unwrap_or(0);
+        if from_bal < amount {
+            return Err(VaultError::InsufficientBalance);
+        }
+
+        // Prevent owner from transferring shares locked as collateral (unless transferring to CDP).
+        if from == &owner && to != &cdp {
+            let locked = Self::locked_shares(env.clone());
+            if from_bal - amount < locked {
+                return Err(VaultError::InsufficientUnlockedShares);
+            }
+        }
+
+        env.storage()
+            .persistent()
+            .set(&from_key, &(from_bal - amount));
+        extend_persistent_ttl(env, &from_key);
+
+        let to_key = DataKey::Balance(to.clone());
+        let to_bal: i128 = env.storage().persistent().get(&to_key).unwrap_or(0);
+        let new_to_bal = to_bal.checked_add(amount).ok_or(VaultError::MathOverflow)?;
+        env.storage().persistent().set(&to_key, &new_to_bal);
+        extend_persistent_ttl(env, &to_key);
+        extend_instance_ttl(env);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, vec};
+    use soroban_sdk::{
+        symbol_short,
+        testutils::{Address as _, Ledger},
+        vec,
+    };
 
-    #[test]
-    fn enforces_10000_bps_and_post_lock_mutation_guard() {
+    // Local test-only oracle harness (never deployed; strictly #[cfg(test)]).
+    #[contract]
+    struct LocalOracleHarness;
+
+    #[contractimpl]
+    impl LocalOracleHarness {
+        pub fn set_price(env: Env, sym: Symbol, price: i128, timestamp: u64) {
+            env.storage()
+                .instance()
+                .set(&sym, &PriceData { price, timestamp });
+        }
+
+        pub fn decimals(_env: Env) -> u32 {
+            14
+        }
+
+        pub fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData> {
+            match asset {
+                OracleAsset::Other(sym) => env.storage().instance().get(&sym),
+                OracleAsset::Stellar(_) => None,
+            }
+        }
+    }
+
+    // Local test-only core harness (never deployed; strictly #[cfg(test)]).
+    #[contract]
+    struct LocalCoreHarness;
+
+    #[contractimpl]
+    impl LocalCoreHarness {
+        pub fn setup(env: Env, oracle: Address, max_stale: u64) {
+            env.storage().instance().set(&symbol_short!("oracle"), &oracle);
+            env.storage().instance().set(&symbol_short!("stale"), &max_stale);
+            env.storage().instance().set(&symbol_short!("paused"), &false);
+        }
+
+        pub fn set_asset(env: Env, cfg: CoreAssetConfig) {
+            env.storage().persistent().set(&cfg.asset, &cfg);
+        }
+
+        pub fn set_adapter(env: Env, adapter: Address, allowed: bool, elig: bool) {
+            env.storage().persistent().set(&adapter, &(allowed, elig));
+        }
+
+        pub fn is_global_paused(env: Env) -> bool {
+            env.storage()
+                .instance()
+                .get(&symbol_short!("paused"))
+                .unwrap_or(false)
+        }
+
+        pub fn oracle(env: Env) -> Address {
+            env.storage()
+                .instance()
+                .get(&symbol_short!("oracle"))
+                .unwrap()
+        }
+
+        pub fn max_staleness_secs(env: Env) -> u64 {
+            env.storage()
+                .instance()
+                .get(&symbol_short!("stale"))
+                .unwrap()
+        }
+
+        pub fn get_asset(env: Env, asset: Address) -> Option<CoreAssetConfig> {
+            env.storage().persistent().get(&asset)
+        }
+
+        pub fn is_adapter_allowed(env: Env, adapter: Address) -> bool {
+            env.storage()
+                .persistent()
+                .get::<Address, (bool, bool)>(&adapter)
+                .map(|v| v.0)
+                .unwrap_or(false)
+        }
+
+        pub fn is_adapter_collateral_eligible(env: Env, adapter: Address) -> bool {
+            env.storage()
+                .persistent()
+                .get::<Address, (bool, bool)>(&adapter)
+                .map(|v| v.0 && v.1)
+                .unwrap_or(false)
+        }
+    }
+
+    #[contract]
+    struct LocalZeroAdapter;
+
+    #[contractimpl]
+    impl LocalZeroAdapter {
+        pub fn underlying_value(_env: Env, _vault: Address, _venue: Address, _asset: Address) -> i128 {
+            0
+        }
+
+        pub fn is_instant_withdrawal(_env: Env, _venue: Address) -> bool {
+            true
+        }
+    }
+
+    fn setup_env() -> (
+        Env,
+        Address,
+        Address,
+        Address,
+        Address,
+        Address,
+        Address,
+        Address,
+        Address,
+    ) {
         let env = Env::default();
         env.mock_all_auths();
-        let id = env.register(TrussStrategyVaultContract, ());
-        let client = TrussStrategyVaultContractClient::new(&env, &id);
+        env.ledger().with_mut(|l| l.timestamp = 1_797_547_500);
 
         let owner = Address::generate(&env);
-        let core = Address::generate(&env);
         let cdp = Address::generate(&env);
-        let usdc = Address::generate(&env);
-        let xlm = Address::generate(&env);
-        let adapter = Address::generate(&env);
         let venue = Address::generate(&env);
 
-        let bad_allocs = vec![
-            &env,
-            AllocationTarget {
-                adapter: adapter.clone(),
-                venue: venue.clone(),
-                asset: usdc.clone(),
-                target_bps: 7000,
-            },
-        ];
-        assert!(client
-            .try_initialize(&owner, &core, &cdp, &usdc, &bad_allocs)
-            .is_err());
+        let oracle_id = env.register(LocalOracleHarness, ());
+        let oracle = LocalOracleHarnessClient::new(&env, &oracle_id);
+        // Live-equivalent Reflector prices: USDC = $1.00, XLM = $0.12
+        oracle.set_price(&symbol_short!("USDC"), &100_000_000_000_000, &1_797_547_450);
+        oracle.set_price(&symbol_short!("XLM"), &12_000_000_000_000, &1_797_547_450);
 
-        let good_allocs = vec![
+        let core_id = env.register(LocalCoreHarness, ());
+        let core = LocalCoreHarnessClient::new(&env, &core_id);
+        core.setup(&oracle_id, &900);
+
+        let token_admin = Address::generate(&env);
+        let usdc_sac = env.register_stellar_asset_contract_v2(token_admin.clone());
+        let xlm_sac = env.register_stellar_asset_contract_v2(token_admin);
+        let usdc = usdc_sac.address();
+        let xlm = xlm_sac.address();
+
+        core.set_asset(&CoreAssetConfig {
+            asset: usdc.clone(),
+            reflector_symbol: symbol_short!("USDC"),
+            enabled: true,
+            decimals: 7,
+        });
+        core.set_asset(&CoreAssetConfig {
+            asset: xlm.clone(),
+            reflector_symbol: symbol_short!("XLM"),
+            enabled: true,
+            decimals: 7,
+        });
+
+        let adapter_id = env.register(LocalZeroAdapter, ());
+        core.set_adapter(&adapter_id, &true, &true);
+
+        // Mint test balances to owner
+        token::StellarAssetClient::new(&env, &usdc).mint(&owner, &10_000_0000000);
+        token::StellarAssetClient::new(&env, &xlm).mint(&owner, &100_000_0000000);
+
+        (env, owner, cdp, core_id, oracle_id, adapter_id, venue, usdc, xlm)
+    }
+
+    #[test]
+    fn deposits_values_nav_redeems_and_enforces_collateral_locks() {
+        let (env, owner, cdp, core_id, _oracle_id, adapter_id, venue, usdc, xlm) = setup_env();
+        let allocs = vec![
             &env,
             AllocationTarget {
-                adapter: adapter.clone(),
+                adapter: adapter_id.clone(),
                 venue: venue.clone(),
                 asset: usdc.clone(),
-                target_bps: 6000,
+                target_bps: 6_000,
             },
             AllocationTarget {
-                adapter: adapter.clone(),
+                adapter: adapter_id.clone(),
                 venue: venue.clone(),
                 asset: xlm.clone(),
-                target_bps: 4000,
+                target_bps: 4_000,
             },
         ];
-        client.initialize(&owner, &core, &cdp, &usdc, &good_allocs);
 
-        // Lock collateral via CDP
-        client.set_locked_shares(&500_0000000);
-        assert_eq!(client.locked_shares(), 500_0000000);
+        let vault_id = env.register(
+            TrussStrategyVaultContract,
+            (
+                owner.clone(),
+                core_id,
+                cdp.clone(),
+                String::from_str(&env, "Owner Balanced Strategy"),
+                String::from_str(&env, "tBAL"),
+                usdc.clone(),
+                allocs,
+            ),
+        );
+        let vault = TrussStrategyVaultContractClient::new(&env, &vault_id);
 
-        // Owner cannot mutate allocations while collateral is locked
-        let new_allocs = vec![
+        assert_eq!(vault.decimals(), 7);
+        assert_eq!(vault.share_price_usd(), USD_SCALE); // Exact $1.00 initial share price
+        assert!(vault.is_collateral_eligible());
+
+        // Deposit 100 USDC ($100.00) -> receives 100.0000000 shares
+        let shares_usdc = vault.deposit(&usdc, &100_0000000, &99_0000000);
+        assert_eq!(shares_usdc, 100_0000000);
+        assert_eq!(vault.nav_usd(), 100 * USD_SCALE);
+
+        // Deposit 1,000 XLM at $0.12 ($120.00) -> total NAV $220.00, +120 shares
+        let shares_xlm = vault.deposit(&xlm, &1_000_0000000, &119_0000000);
+        assert_eq!(shares_xlm, 120_0000000);
+        assert_eq!(vault.total_supply(), 220_0000000);
+        assert_eq!(vault.nav_usd(), 220 * USD_SCALE);
+
+        // Lock 150 shares as collateral via CDP
+        vault.set_locked_shares(&150_0000000);
+
+        // Owner cannot mutate allocations while locked
+        let single_alloc = vec![
             &env,
             AllocationTarget {
-                adapter,
+                adapter: adapter_id,
                 venue,
-                asset: xlm,
+                asset: xlm.clone(),
                 target_bps: 10_000,
             },
         ];
-        assert!(client.try_set_allocations(&new_allocs).is_err());
+        assert!(vault.try_set_allocations(&single_alloc).is_err());
 
-        // After CDP releases collateral, owner can update allocations
-        client.set_locked_shares(&0);
-        client.set_allocations(&new_allocs);
-        assert_eq!(client.allocations().len(), 1);
+        // Owner cannot redeem more than unlocked (220 - 150 = 70 shares unlocked)
+        assert!(vault.try_redeem(&owner, &80_0000000, &usdc, &1).is_err());
+
+        // Owner can redeem 50 unlocked shares for 50 USDC
+        let out = vault.redeem(&owner, &50_0000000, &usdc, &49_0000000);
+        assert_eq!(out, 50_0000000);
+        assert_eq!(vault.balance(&owner), 170_0000000);
+
+        // Owner cannot transfer locked shares to an arbitrary third party
+        let third_party = Address::generate(&env);
+        assert!(vault.try_transfer(&owner, &third_party, &30_0000000).is_err());
+
+        // Unlock collateral and redeem remaining 50 USDC
+        vault.set_locked_shares(&0);
+        let out2 = vault.redeem(&owner, &50_0000000, &usdc, &49_0000000);
+        assert_eq!(out2, 50_0000000);
+    }
+
+    #[test]
+    fn resists_first_depositor_donation_inflation_attack() {
+        let (env, owner, cdp, core_id, _oracle_id, adapter_id, venue, usdc, _xlm) = setup_env();
+        let allocs = vec![
+            &env,
+            AllocationTarget {
+                adapter: adapter_id,
+                venue,
+                asset: usdc.clone(),
+                target_bps: 10_000,
+            },
+        ];
+
+        let vault_id = env.register(
+            TrussStrategyVaultContract,
+            (
+                owner.clone(),
+                core_id,
+                cdp,
+                String::from_str(&env, "USDC Vault"),
+                String::from_str(&env, "tUSDC"),
+                usdc.clone(),
+                allocs,
+            ),
+        );
+        let vault = TrussStrategyVaultContractClient::new(&env, &vault_id);
+
+        // Step 1: Tiny initial deposit (1 stroop = 0.0000001 USDC)
+        let s1 = vault.deposit(&usdc, &1, &1);
+        assert_eq!(s1, 1);
+
+        // Step 2: Direct donation of 1,000 USDC into vault contract
+        token::Client::new(&env, &usdc).transfer(&owner, &vault_id, &1_000_0000000);
+
+        // Step 3: Subsequent deposit of 500 USDC still receives substantial non-zero shares
+        // thanks to VIRTUAL_SHARES = 1_000_000 / VIRTUAL_NAV_USD = $0.10.
+        let s2 = vault.deposit(&usdc, &500_0000000, &1);
+        assert!(s2 > 400_000, "virtual shares must prevent zero-share rounding theft");
+    }
+
+    #[test]
+    fn fails_closed_on_stale_oracle_price() {
+        let (env, owner, cdp, core_id, oracle_id, adapter_id, venue, usdc, _xlm) = setup_env();
+        let allocs = vec![
+            &env,
+            AllocationTarget {
+                adapter: adapter_id,
+                venue,
+                asset: usdc.clone(),
+                target_bps: 10_000,
+            },
+        ];
+        let vault_id = env.register(
+            TrussStrategyVaultContract,
+            (
+                owner,
+                core_id,
+                cdp,
+                String::from_str(&env, "USDC Vault"),
+                String::from_str(&env, "tUSDC"),
+                usdc.clone(),
+                allocs,
+            ),
+        );
+        let vault = TrussStrategyVaultContractClient::new(&env, &vault_id);
+
+        // Make oracle timestamp 2,000s old (> 900s max_staleness)
+        LocalOracleHarnessClient::new(&env, &oracle_id).set_price(
+            &symbol_short!("USDC"),
+            &100_000_000_000_000,
+            &1_797_545_500,
+        );
+
+        assert!(vault.try_deposit(&usdc, &10_0000000, &1).is_err());
     }
 }

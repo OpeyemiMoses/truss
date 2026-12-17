@@ -1,6 +1,9 @@
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, BytesN, Env, Vec};
+use soroban_sdk::{
+    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, Address,
+    BytesN, ContractExecutable, Env, String, Vec,
+};
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND_TO: u32 = 518_400;
@@ -13,7 +16,16 @@ const PERSISTENT_TTL_EXTEND_TO: u32 = 1_555_200;
 pub enum FactoryError {
     AlreadyInitialized = 1,
     NotInitialized = 2,
-    VaultAlreadyRegistered = 3,
+    ProtocolPaused = 3,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AllocationTarget {
+    pub adapter: Address,
+    pub venue: Address,
+    pub asset: Address,
+    pub target_bps: u32,
 }
 
 #[contracttype]
@@ -25,11 +37,17 @@ pub struct VaultRecord {
     pub risk_class: u32,
 }
 
+#[contractclient(name = "TrussCoreClient")]
+pub trait TrussCoreInterface {
+    fn is_global_paused(env: Env) -> bool;
+}
+
 #[contracttype]
 #[derive(Clone)]
 enum DataKey {
     Admin,
     Core,
+    Cdp,
     VaultWasmHash,
     StrategyCount,
     ValidVault(Address),
@@ -51,6 +69,7 @@ impl TrussFactoryContract {
         env: Env,
         admin: Address,
         core: Address,
+        cdp: Address,
         vault_wasm_hash: BytesN<32>,
     ) -> Result<(), FactoryError> {
         if env.storage().instance().has(&DataKey::Admin) {
@@ -59,6 +78,7 @@ impl TrussFactoryContract {
         admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Core, &core);
+        env.storage().instance().set(&DataKey::Cdp, &cdp);
         env.storage()
             .instance()
             .set(&DataKey::VaultWasmHash, &vault_wasm_hash);
@@ -67,13 +87,59 @@ impl TrussFactoryContract {
         Ok(())
     }
 
-    pub fn deploy_strategy_vault(
+    pub fn set_cdp(env: Env, cdp: Address) -> Result<(), FactoryError> {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(FactoryError::NotInitialized)?;
+        admin.require_auth();
+        env.storage().instance().set(&DataKey::Cdp, &cdp);
+        extend_instance_ttl(&env);
+        Ok(())
+    }
+
+    pub fn set_vault_wasm_hash(env: Env, vault_wasm_hash: BytesN<32>) -> Result<(), FactoryError> {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(FactoryError::NotInitialized)?;
+        admin.require_auth();
+        env.storage()
+            .instance()
+            .set(&DataKey::VaultWasmHash, &vault_wasm_hash);
+        extend_instance_ttl(&env);
+        Ok(())
+    }
+
+    /// Atomically deploys and initializes an isolated personal `truss_strategy_vault`
+    /// instance using its `__constructor` and records authoritative factory provenance.
+    pub fn create_strategy_vault(
         env: Env,
         owner: Address,
         salt: BytesN<32>,
+        name: String,
+        symbol: String,
+        base_asset: Address,
+        allocations: Vec<AllocationTarget>,
         risk_class: u32,
     ) -> Result<VaultRecord, FactoryError> {
         owner.require_auth();
+        let core: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(FactoryError::NotInitialized)?;
+        if TrussCoreClient::new(&env, &core).is_global_paused() {
+            return Err(FactoryError::ProtocolPaused);
+        }
+
+        let cdp: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Cdp)
+            .ok_or(FactoryError::NotInitialized)?;
         let wasm_hash: BytesN<32> = env
             .storage()
             .instance()
@@ -87,10 +153,18 @@ impl TrussFactoryContract {
             .unwrap_or(0);
         let strategy_id = count + 1;
 
-        let vault = env
-            .deployer()
-            .with_current_contract(salt)
-            .deploy_contract(soroban_sdk::ContractExecutable::Wasm(wasm_hash), ());
+        let vault = env.deployer().with_current_contract(salt).deploy_contract(
+            ContractExecutable::Wasm(wasm_hash),
+            (
+                owner.clone(),
+                core,
+                cdp,
+                name,
+                symbol,
+                base_asset,
+                allocations,
+            ),
+        );
 
         let record = VaultRecord {
             strategy_id,
@@ -101,26 +175,35 @@ impl TrussFactoryContract {
 
         let valid_key = DataKey::ValidVault(vault.clone());
         env.storage().persistent().set(&valid_key, &record);
-        env.storage()
-            .persistent()
-            .extend_ttl(&valid_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        env.storage().persistent().extend_ttl(
+            &valid_key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_TTL_EXTEND_TO,
+        );
 
-        let owner_key = DataKey::OwnerVaults(owner);
+        let owner_key = DataKey::OwnerVaults(owner.clone());
         let mut vaults: Vec<Address> = env
             .storage()
             .persistent()
             .get(&owner_key)
             .unwrap_or(Vec::new(&env));
-        vaults.push_back(vault);
+        vaults.push_back(vault.clone());
         env.storage().persistent().set(&owner_key, &vaults);
-        env.storage()
-            .persistent()
-            .extend_ttl(&owner_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        env.storage().persistent().extend_ttl(
+            &owner_key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_TTL_EXTEND_TO,
+        );
 
         env.storage()
             .instance()
             .set(&DataKey::StrategyCount, &strategy_id);
         extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("factory"), symbol_short!("created")),
+            (strategy_id, owner, vault, risk_class),
+        );
 
         Ok(record)
     }
@@ -129,9 +212,11 @@ impl TrussFactoryContract {
     pub fn is_valid_vault(env: Env, vault: Address) -> bool {
         let key = DataKey::ValidVault(vault);
         if env.storage().persistent().has(&key) {
-            env.storage()
-                .persistent()
-                .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+            env.storage().persistent().extend_ttl(
+                &key,
+                PERSISTENT_TTL_THRESHOLD,
+                PERSISTENT_TTL_EXTEND_TO,
+            );
             true
         } else {
             false
@@ -141,9 +226,11 @@ impl TrussFactoryContract {
     pub fn get_vault_record(env: Env, vault: Address) -> Option<VaultRecord> {
         let key = DataKey::ValidVault(vault);
         if env.storage().persistent().has(&key) {
-            env.storage()
-                .persistent()
-                .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+            env.storage().persistent().extend_ttl(
+                &key,
+                PERSISTENT_TTL_THRESHOLD,
+                PERSISTENT_TTL_EXTEND_TO,
+            );
         }
         env.storage().persistent().get(&key)
     }
@@ -154,6 +241,13 @@ impl TrussFactoryContract {
             .persistent()
             .get(&key)
             .unwrap_or(Vec::new(&env))
+    }
+
+    pub fn strategy_count(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::StrategyCount)
+            .unwrap_or(0)
     }
 }
 
@@ -171,10 +265,12 @@ mod test {
 
         let admin = Address::generate(&env);
         let core = Address::generate(&env);
+        let cdp = Address::generate(&env);
         let fake_vault = Address::generate(&env);
         let wasm_hash = BytesN::from_array(&env, &[7u8; 32]);
 
-        client.initialize(&admin, &core, &wasm_hash);
+        client.initialize(&admin, &core, &cdp, &wasm_hash);
         assert!(!client.is_valid_vault(&fake_vault));
+        assert_eq!(client.strategy_count(), 0);
     }
 }

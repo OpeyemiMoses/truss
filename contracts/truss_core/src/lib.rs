@@ -1,6 +1,6 @@
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Symbol};
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, Address, Env, Symbol};
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280; // ~1 day
 const INSTANCE_TTL_EXTEND_TO: u32 = 518_400; // ~30 days
@@ -16,6 +16,7 @@ pub enum CoreError {
     Unauthorized = 3,
     ProtocolPaused = 4,
     InvalidRiskParams = 5,
+    InvalidConfig = 6,
 }
 
 #[contracttype]
@@ -54,6 +55,7 @@ enum DataKey {
     Admin,
     Guardian,
     Oracle,
+    MaxStalenessSecs,
     GlobalPaused,
     BorrowPaused,
     Asset(Address),
@@ -85,26 +87,66 @@ impl TrussCoreContract {
         admin: Address,
         guardian: Address,
         reflector_oracle: Address,
+        max_staleness_secs: u64,
     ) -> Result<(), CoreError> {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(CoreError::AlreadyInitialized);
+        }
+        if max_staleness_secs == 0 || max_staleness_secs > 86_400 {
+            return Err(CoreError::InvalidConfig);
         }
         admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Guardian, &guardian);
         env.storage().instance().set(&DataKey::Oracle, &reflector_oracle);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxStalenessSecs, &max_staleness_secs);
         env.storage().instance().set(&DataKey::GlobalPaused, &false);
         env.storage().instance().set(&DataKey::BorrowPaused, &false);
         extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("core"), symbol_short!("init")),
+            (admin, guardian, reflector_oracle, max_staleness_secs),
+        );
         Ok(())
+    }
+
+    pub fn set_max_staleness(env: Env, max_staleness_secs: u64) -> Result<(), CoreError> {
+        Self::require_admin(&env)?;
+        if max_staleness_secs == 0 || max_staleness_secs > 86_400 {
+            return Err(CoreError::InvalidConfig);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxStalenessSecs, &max_staleness_secs);
+        extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("core"), symbol_short!("stale")),
+            max_staleness_secs,
+        );
+        Ok(())
+    }
+
+    pub fn max_staleness_secs(env: Env) -> Result<u64, CoreError> {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxStalenessSecs)
+            .ok_or(CoreError::NotInitialized)
     }
 
     pub fn set_asset(env: Env, cfg: AssetConfig) -> Result<(), CoreError> {
         Self::require_admin(&env)?;
+        if cfg.decimals > 18 {
+            return Err(CoreError::InvalidConfig);
+        }
         let key = DataKey::Asset(cfg.asset.clone());
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
+        env.events()
+            .publish((symbol_short!("core"), symbol_short!("asset")), cfg);
         Ok(())
     }
 
@@ -120,6 +162,8 @@ impl TrussCoreContract {
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
+        env.events()
+            .publish((symbol_short!("core"), symbol_short!("adapter")), cfg);
         Ok(())
     }
 
@@ -127,6 +171,20 @@ impl TrussCoreContract {
         let key = DataKey::Adapter(adapter);
         extend_persistent_ttl(&env, &key);
         env.storage().persistent().get(&key)
+    }
+
+    pub fn is_adapter_allowed(env: Env, adapter: Address) -> bool {
+        match Self::get_adapter(env, adapter) {
+            Some(cfg) => cfg.enabled,
+            None => false,
+        }
+    }
+
+    pub fn is_adapter_collateral_eligible(env: Env, adapter: Address) -> bool {
+        match Self::get_adapter(env, adapter) {
+            Some(cfg) => cfg.enabled && cfg.instant_withdrawal && cfg.collateral_eligible,
+            None => false,
+        }
     }
 
     pub fn set_risk_class(env: Env, class_id: u32, cfg: RiskClassConfig) -> Result<(), CoreError> {
@@ -144,6 +202,10 @@ impl TrussCoreContract {
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("core"), symbol_short!("risk")),
+            (class_id, cfg),
+        );
         Ok(())
     }
 
@@ -153,7 +215,12 @@ impl TrussCoreContract {
         env.storage().persistent().get(&key)
     }
 
-    pub fn set_paused(env: Env, caller: Address, global_paused: bool, borrow_paused: bool) -> Result<(), CoreError> {
+    pub fn set_paused(
+        env: Env,
+        caller: Address,
+        global_paused: bool,
+        borrow_paused: bool,
+    ) -> Result<(), CoreError> {
         caller.require_auth();
         let admin: Address = env
             .storage()
@@ -166,10 +233,14 @@ impl TrussCoreContract {
             .get(&DataKey::Guardian)
             .ok_or(CoreError::NotInitialized)?;
 
-        // Guardian may pause urgently; only admin may unpause.
+        // Guardian may trigger emergency pause; only admin may unpause.
         if caller == admin {
-            env.storage().instance().set(&DataKey::GlobalPaused, &global_paused);
-            env.storage().instance().set(&DataKey::BorrowPaused, &borrow_paused);
+            env.storage()
+                .instance()
+                .set(&DataKey::GlobalPaused, &global_paused);
+            env.storage()
+                .instance()
+                .set(&DataKey::BorrowPaused, &borrow_paused);
         } else if caller == guardian && (global_paused || borrow_paused) {
             if global_paused {
                 env.storage().instance().set(&DataKey::GlobalPaused, &true);
@@ -181,6 +252,10 @@ impl TrussCoreContract {
             return Err(CoreError::Unauthorized);
         }
         extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("core"), symbol_short!("pause")),
+            (caller, global_paused, borrow_paused),
+        );
         Ok(())
     }
 
@@ -229,7 +304,7 @@ mod test {
     use soroban_sdk::{symbol_short, testutils::Address as _};
 
     #[test]
-    fn initializes_and_enforces_pause_and_risk_rules() {
+    fn initializes_and_enforces_pause_staleness_and_risk_rules() {
         let env = Env::default();
         env.mock_all_auths();
         let id = env.register(TrussCoreContract, ());
@@ -239,9 +314,11 @@ mod test {
         let guardian = Address::generate(&env);
         let oracle = Address::generate(&env);
         let asset = Address::generate(&env);
+        let adapter = Address::generate(&env);
 
-        client.initialize(&admin, &guardian, &oracle);
+        client.initialize(&admin, &guardian, &oracle, &900);
         assert_eq!(client.oracle(), oracle);
+        assert_eq!(client.max_staleness_secs(), 900);
         assert!(!client.is_global_paused());
 
         client.set_asset(&AssetConfig {
@@ -251,6 +328,16 @@ mod test {
             decimals: 7,
         });
         assert!(client.get_asset(&asset).unwrap().enabled);
+
+        client.set_adapter(&AdapterConfig {
+            adapter: adapter.clone(),
+            protocol_id: symbol_short!("blend_v2"),
+            instant_withdrawal: true,
+            collateral_eligible: true,
+            enabled: true,
+        });
+        assert!(client.is_adapter_allowed(&adapter));
+        assert!(client.is_adapter_collateral_eligible(&adapter));
 
         // Guardian can trigger emergency pause
         client.set_paused(&guardian, &true, &true);

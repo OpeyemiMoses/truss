@@ -269,6 +269,79 @@ export function TrussDashboard() {
           </div>
         </section>
 
+        {/* Live Deployed TRUSS Phase 2 Strategy Vault */}
+        {liveData?.deployedVault && (
+          <section className="rounded-lg border border-emerald-500/30 bg-[#0d1418] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-white">
+                    Live Deployed TRUSS Strategy Vault: {liveData.deployedVault.name} (
+                    {liveData.deployedVault.symbol})
+                  </h2>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    Factory Provenance: {liveData.deployedVault.isValidVaultProvenance ? "VERIFIED" : "UNVERIFIED"}
+                  </span>
+                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                    Collateral: {liveData.deployedVault.isCollateralEligible ? "ELIGIBLE" : "INELIGIBLE"}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400 font-mono">
+                  Vault:{" "}
+                  <a
+                    href={buildTestnetExplorerContractUrl(liveData.deployedVault.vaultContractId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline"
+                  >
+                    {liveData.deployedVault.vaultContractId}
+                  </a>{" "}
+                  | Factory:{" "}
+                  <a
+                    href={buildTestnetExplorerContractUrl(liveData.deployedVault.factoryContractId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 hover:underline"
+                  >
+                    {shortAddr(liveData.deployedVault.factoryContractId)}
+                  </a>
+                </p>
+              </div>
+              <span className="text-xs font-mono text-slate-400">
+                Strategies Deployed: {liveData.deployedVault.strategyCount}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Live On-Chain NAV (Testnet Reflector USD)
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  ${liveData.deployedVault.navUsdFormatted}
+                </div>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Live Share Price (SEP-41 / Virtual Offset)
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  ${liveData.deployedVault.sharePriceUsdFormatted}
+                </div>
+              </div>
+              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Outstanding Strategy Shares
+                </div>
+                <div className="mt-1 text-lg font-mono font-semibold text-white">
+                  {formatBaseUnits(liveData.deployedVault.totalSupplyShares, 7, 4)}{" "}
+                  {liveData.deployedVault.symbol}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Live Blend TestnetV2 Reserves Table */}
         <section className="rounded-lg border border-slate-800 bg-[#0e121a] overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">

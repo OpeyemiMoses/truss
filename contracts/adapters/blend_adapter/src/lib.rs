@@ -16,4 +16,9 @@ impl BlendAdapterContract {
     pub fn is_instant_withdrawal(_env: Env, _venue: Address) -> bool {
         true
     }
+
+    /// Phase 3 will query live Blend Pool `get_positions` and `get_reserve` b_rate.
+    pub fn underlying_value(_env: Env, _vault: Address, _venue: Address, _asset: Address) -> i128 {
+        0
+    }
 }
