@@ -77,6 +77,16 @@ export interface LiveDeployedVaultSnapshot {
   positions: LiveVaultPositionBreakdown[];
 }
 
+export interface LiveTrssPegMarket {
+  pairContractId: string;
+  label: string;
+  trssReserve: string;
+  quoteReserve: string;
+  quoteSymbol: string;
+  spotPriceUsd: string;
+  deviationBps: number;
+}
+
 export interface LiveTrssProtocolSnapshot {
   trssTokenContractId: string;
   trssCdpContractId: string;
@@ -85,6 +95,7 @@ export interface LiveTrssProtocolSnapshot {
   badDebt: string;
   reserveXlmBalance: string;
   reserveBlendUsdcBalance: string;
+  pegMarkets: LiveTrssPegMarket[];
 }
 
 export interface LiveTestnetOverview {
@@ -371,7 +382,8 @@ export async function fetchLiveDeployedVaultSnapshot(
 }
 
 export async function fetchLiveTrssProtocolSnapshot(
-  rpcUrl: string = DEFAULT_TESTNET_RPC_URL
+  rpcUrl: string = DEFAULT_TESTNET_RPC_URL,
+  oracles?: LiveOracleQuote[]
 ): Promise<LiveTrssProtocolSnapshot> {
   await assertTestnetRpc(rpcUrl);
   const server = new Server(rpcUrl);
@@ -379,14 +391,69 @@ export async function fetchLiveTrssProtocolSnapshot(
   const trssCdpId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp;
   const xlmId = VERIFIED_TESTNET_TOKENS.XLM.contractId;
   const blendUsdcId = VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId;
+  const usdcPairId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapTrssUsdcPair;
+  const xlmPairId = DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapTrssXlmPair;
 
-  const [trssSupply, totalDebt, badDebt, reserveXlm, reserveUsdc] = await Promise.all([
+  const [
+    trssSupply,
+    totalDebt,
+    badDebt,
+    reserveXlm,
+    reserveUsdc,
+    usdcPairTok0,
+    usdcPairReserves,
+    xlmPairTok0,
+    xlmPairReserves,
+  ] = await Promise.all([
     simulateRead<bigint>(server, trssTokenId, "total_supply"),
     simulateRead<bigint>(server, trssCdpId, "total_debt"),
     simulateRead<bigint>(server, trssCdpId, "bad_debt"),
     simulateRead<bigint>(server, trssCdpId, "reserve_balance", [new Address(xlmId).toScVal()]),
     simulateRead<bigint>(server, trssCdpId, "reserve_balance", [new Address(blendUsdcId).toScVal()]),
+    simulateRead<string>(server, usdcPairId, "token_0"),
+    simulateRead<[bigint, bigint]>(server, usdcPairId, "get_reserves"),
+    simulateRead<string>(server, xlmPairId, "token_0"),
+    simulateRead<[bigint, bigint]>(server, xlmPairId, "get_reserves"),
   ]);
+
+  const xlmUsd = Number(oracles?.find((o) => o.symbol === "XLM")?.priceUsd ?? "0");
+  const usdcUsd = Number(oracles?.find((o) => o.symbol === "USDC")?.priceUsd ?? "1");
+
+  const pegMarkets: LiveTrssPegMarket[] = [];
+
+  // 1. TRSS / BLEND_USDC spot price
+  const usdcPairTrssIs0 = String(usdcPairTok0) === trssTokenId;
+  const trssResU = BigInt(usdcPairTrssIs0 ? usdcPairReserves[0] : usdcPairReserves[1]);
+  const usdcResU = BigInt(usdcPairTrssIs0 ? usdcPairReserves[1] : usdcPairReserves[0]);
+  if (trssResU > 0n) {
+    const spot = (Number(usdcResU) / Number(trssResU)) * usdcUsd;
+    pegMarkets.push({
+      pairContractId: usdcPairId,
+      label: "TRSS / USDC (Blend Testnet)",
+      trssReserve: trssResU.toString(),
+      quoteReserve: usdcResU.toString(),
+      quoteSymbol: "USDC",
+      spotPriceUsd: spot.toFixed(4),
+      deviationBps: Math.round((spot - 1.0) * 10_000),
+    });
+  }
+
+  // 2. TRSS / XLM spot price * Reflector XLM/USD
+  const xlmPairTrssIs0 = String(xlmPairTok0) === trssTokenId;
+  const trssResX = BigInt(xlmPairTrssIs0 ? xlmPairReserves[0] : xlmPairReserves[1]);
+  const xlmResX = BigInt(xlmPairTrssIs0 ? xlmPairReserves[1] : xlmPairReserves[0]);
+  if (trssResX > 0n && xlmUsd > 0) {
+    const spot = (Number(xlmResX) / Number(trssResX)) * xlmUsd;
+    pegMarkets.push({
+      pairContractId: xlmPairId,
+      label: "TRSS / XLM (Native SAC)",
+      trssReserve: trssResX.toString(),
+      quoteReserve: xlmResX.toString(),
+      quoteSymbol: "XLM",
+      spotPriceUsd: spot.toFixed(4),
+      deviationBps: Math.round((spot - 1.0) * 10_000),
+    });
+  }
 
   return {
     trssTokenContractId: trssTokenId,
@@ -396,6 +463,7 @@ export async function fetchLiveTrssProtocolSnapshot(
     badDebt: BigInt(badDebt).toString(),
     reserveXlmBalance: BigInt(reserveXlm).toString(),
     reserveBlendUsdcBalance: BigInt(reserveUsdc).toString(),
+    pegMarkets,
   };
 }
 
@@ -409,13 +477,14 @@ export async function fetchLiveTestnetOverview(
     latestLedgerCloseTime?: string | number;
   };
 
-  const [oracles, blendReserves, soroswapPairs, deployedVault, trssProtocol] = await Promise.all([
+  const [oracles, blendReserves, soroswapPairs, deployedVault] = await Promise.all([
     fetchLiveReflectorPrices(rpcUrl),
     fetchLiveBlendReserves(rpcUrl),
     fetchLiveSoroswapPairs(rpcUrl),
     fetchLiveDeployedVaultSnapshot(rpcUrl).catch(() => null),
-    fetchLiveTrssProtocolSnapshot(rpcUrl).catch(() => null),
   ]);
+
+  const trssProtocol = await fetchLiveTrssProtocolSnapshot(rpcUrl, oracles).catch(() => null);
 
   return {
     network: "TESTNET",

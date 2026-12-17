@@ -327,10 +327,11 @@ export function TrussDashboard() {
               </div>
               <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
                 <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  On-Chain Stability Reserve (XLM)
+                  On-Chain Stability Reserves
                 </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  {formatBaseUnits(liveData.trssProtocol.reserveXlmBalance, 7, 4)} XLM
+                <div className="mt-1 text-sm font-mono font-semibold text-white">
+                  {formatBaseUnits(liveData.trssProtocol.reserveXlmBalance, 7, 2)} XLM /{" "}
+                  {formatBaseUnits(liveData.trssProtocol.reserveBlendUsdcBalance, 7, 2)} USDC
                 </div>
               </div>
               <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
@@ -342,6 +343,37 @@ export function TrussDashboard() {
                 </div>
               </div>
             </div>
+
+            {liveData.trssProtocol.pegMarkets.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {liveData.trssProtocol.pegMarkets.map((mkt) => (
+                  <div
+                    key={mkt.pairContractId}
+                    className="rounded border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-medium text-slate-200">{mkt.label}</div>
+                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                        Reserves: {formatBaseUnits(mkt.trssReserve, 7, 2)} TRSS /{" "}
+                        {formatBaseUnits(mkt.quoteReserve, 7, 2)} {mkt.quoteSymbol}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono">
+                      <div className="text-sm font-semibold text-white">${mkt.spotPriceUsd}</div>
+                      <div
+                        className={`text-[11px] ${
+                          Math.abs(mkt.deviationBps) <= 500
+                            ? "text-emerald-400"
+                            : "text-amber-300"
+                        }`}
+                      >
+                        {mkt.deviationBps >= 0 ? `+${mkt.deviationBps}` : mkt.deviationBps} bps vs $1.00
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 

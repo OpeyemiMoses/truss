@@ -52,7 +52,7 @@ truss/
 - External verified protocols (Blend v2, DeFindex, Soroswap, Reflector): see [docs/integrations/COMPATIBILITY_MATRIX.md](docs/integrations/COMPATIBILITY_MATRIX.md).
 - Live Phase 2 TRUSS Testnet deployments (verified on-chain with real XLM deposit, Reflector NAV valuation, and redemption): see [docs/deployments/testnet.json](docs/deployments/testnet.json).
 
-| Deployed TRUSS Contract (Phases 2 to 4) | Stellar Testnet Contract ID |
+| Deployed TRUSS Contract (Phases 2 to 5) | Stellar Testnet Contract ID |
 |---|---|
 | `truss_core` | `CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7` |
 | `truss_factory` | `CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S` |
@@ -63,6 +63,8 @@ truss/
 | `soroswap_adapter` (live Soroswap Router) | `CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH` |
 | `multi_venue_strategy_vault` (`tMULTI`) | `CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL` |
 | `cdp_collateral_vault` (`tCDP`) | `CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU` |
+| Soroswap `TRSS / BLEND_USDC` Pool | `CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY` |
+| Soroswap `TRSS / XLM` Pool | `CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV` |
 
 ---
 

@@ -16,7 +16,10 @@
     "trss_token": "CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL",
     "trss_cdp": "CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347",
     "cdp_collateral_vault": "CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU",
-    "liquidation_demo_vault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L"
+    "liquidation_demo_vault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L",
+    "liquidity_backing_vault": "CCCJ455B5RTIC2VN5BFRPFD7ERQFXK6OHOPCA24GDANKFSCGHMDSEX45",
+    "soroswap_trss_blend_usdc_pair": "CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
+    "soroswap_trss_xlm_pair": "CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV"
   },
   "explorerLinks": {
     "truss_core": "https://stellar.expert/explorer/testnet/contract/CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
@@ -40,7 +43,14 @@
     "phase4RepayReleaseTx": "https://stellar.expert/explorer/testnet/tx/d6dd7272bfd5996044b8b2f28710b7780d015e099e099386f97dd1df672b2c8e",
     "phase4FundReserveTx": "https://stellar.expert/explorer/testnet/tx/ac1b3cc64e41373edab4198fd89ca5be4f5ebc1d8b6844ef2e9fa514c166655e",
     "phase4RedeemReserveTx": "https://stellar.expert/explorer/testnet/tx/73a873119712765c9b464928ac1772dd30b709d17674084da98a3bf55dff183e",
-    "phase4LiquidationTx": "https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276"
+    "phase4LiquidationTx": "https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276",
+    "soroswap_trss_blend_usdc_pair": "https://stellar.expert/explorer/testnet/contract/CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
+    "soroswap_trss_xlm_pair": "https://stellar.expert/explorer/testnet/contract/CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV",
+    "phase5AddUsdcLpTx": "https://stellar.expert/explorer/testnet/tx/258ff3740278828cdb68605741441a9078af0109e82e0127c1d2f5499b9e3144",
+    "phase5AddXlmLpTx": "https://stellar.expert/explorer/testnet/tx/1d8546b0ff70304b9548de13a86fb0173453d5990eb40b7633a4b2e22f841494",
+    "phase5FundUsdcReserveTx": "https://stellar.expert/explorer/testnet/tx/437291d0295ea428b888b0220fb0832b20614dba7c8e64bca4f420ec0b9efaec",
+    "phase5SellTrssTx": "https://stellar.expert/explorer/testnet/tx/a7081b6d6436ba8a9cd40c0de96d5dbc185a904bf01f0edab17967817b7ac3be",
+    "phase5BuyTrssTx": "https://stellar.expert/explorer/testnet/tx/183278dcee02a7b2e6376223a49ef5554d797755a5ef1f9a81cc8e488d8e86cb"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
@@ -53,7 +63,7 @@
     "redeemedXlmStroops": "499999995",
     "postRedeemNavUsd1e14": "607036941178319"
   },
-  "updatedAt": "2026-12-17T23:45:13.179Z",
+  "updatedAt": "2026-12-17T23:54:00.964Z",
   "phase3LiveVerification": {
     "multiVaultId": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
     "depositedXlmStroops": "1000000000",
@@ -131,5 +141,17 @@
     "finalTotalDebt": "60000004",
     "finalBadDebt": "0",
     "finalReserveXlm": "832848810"
+  },
+  "phase5LiveLiquidity": {
+    "backingVaultId": "CCCJ455B5RTIC2VN5BFRPFD7ERQFXK6OHOPCA24GDANKFSCGHMDSEX45",
+    "trssBlendUsdcPair": "CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
+    "trssXlmPair": "CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV",
+    "seededTrssUsdc": "250000000",
+    "seededBlendUsdc": "250000000",
+    "seededTrssXlm": "300000000",
+    "seededXlm": "2521580527",
+    "fundedStabilityReserveBlendUsdc": "200000000",
+    "liveSell1TrssReceivedUsdc": "9587644",
+    "liveBuy10XlmReceivedTrss": "11410453"
   }
 }

@@ -12,6 +12,7 @@
     "test:contracts": "cargo test --manifest-path contracts/Cargo.toml",
     "build:contracts": "stellar contract build --manifest-path contracts/Cargo.toml",
     "check:testnet": "node scripts/checks/verify-testnet.mjs",
+    "check:ttls": "node scripts/testnet/extend-ttls.mjs",
     "check:network-guard": "node scripts/checks/network-guard-check.mjs",
     "check:no-em-dash": "node scripts/checks/no-em-dash.mjs",
     "check:all": "pnpm check:no-em-dash && pnpm check:network-guard && pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm typecheck && pnpm test:ts && pnpm test:contracts"
