@@ -339,6 +339,33 @@ export function TrussDashboard() {
                 </div>
               </div>
             </div>
+
+            {liveData.deployedVault.positions.length > 0 && (
+              <div className="rounded border border-slate-800/80 bg-slate-950/50 overflow-hidden">
+                <div className="px-3 py-2 border-b border-slate-800/80 text-[11px] uppercase tracking-wider text-slate-400">
+                  Live Per-Venue Deployed Underlying Positions (On-Chain Adapter Reads)
+                </div>
+                <div className="divide-y divide-slate-800/60 text-xs">
+                  {liveData.deployedVault.positions.map((pos, idx) => (
+                    <div
+                      key={`${pos.venue}-${pos.asset}-${idx}`}
+                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-slate-200">{pos.protocolLabel}</span>
+                        <span className="text-slate-400">{pos.assetLabel}</span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          Target {(pos.targetBps / 100).toFixed(0)}%
+                        </span>
+                      </div>
+                      <span className="font-mono text-emerald-300">
+                        {formatBaseUnits(pos.deployedAmount, 7, 6)} deployed
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
 

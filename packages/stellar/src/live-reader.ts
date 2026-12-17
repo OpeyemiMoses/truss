@@ -50,6 +50,16 @@ export interface LiveSoroswapPairSnapshot {
   reserve1: string;
 }
 
+export interface LiveVaultPositionBreakdown {
+  adapter: string;
+  venue: string;
+  asset: string;
+  assetLabel: string;
+  protocolLabel: string;
+  targetBps: number;
+  deployedAmount: string;
+}
+
 export interface LiveDeployedVaultSnapshot {
   vaultContractId: string;
   factoryContractId: string;
@@ -64,6 +74,7 @@ export interface LiveDeployedVaultSnapshot {
   isValidVaultProvenance: boolean;
   isCollateralEligible: boolean;
   strategyCount: number;
+  positions: LiveVaultPositionBreakdown[];
 }
 
 export interface LiveTestnetOverview {
@@ -284,6 +295,7 @@ export async function fetchLiveDeployedVaultSnapshot(
     isValid,
     isEligible,
     strategyCount,
+    rawPositions,
   ] = await Promise.all([
     simulateRead<string>(server, vaultId, "name"),
     simulateRead<string>(server, vaultId, "symbol"),
@@ -293,7 +305,38 @@ export async function fetchLiveDeployedVaultSnapshot(
     simulateRead<boolean>(server, factoryId, "is_valid_vault", [new Address(vaultId).toScVal()]),
     simulateRead<boolean>(server, vaultId, "is_collateral_eligible"),
     simulateRead<bigint>(server, factoryId, "strategy_count"),
+    simulateRead<
+      Array<{
+        adapter: string;
+        venue: string;
+        asset: string;
+        target_bps: number;
+        deployed_amount: bigint;
+      }>
+    >(server, vaultId, "position_breakdown").catch(() => []),
   ]);
+
+  const tokenByContract = new Map(
+    Object.values(VERIFIED_TESTNET_TOKENS).map((t) => [t.contractId, t.displayLabel])
+  );
+  const positions: LiveVaultPositionBreakdown[] = rawPositions.map((p) => {
+    const adapter = String(p.adapter);
+    const protocolLabel =
+      adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter
+        ? "Blend TestnetV2"
+        : adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter
+          ? "DeFindex Testnet"
+          : "Adapter";
+    return {
+      adapter,
+      venue: String(p.venue),
+      asset: String(p.asset),
+      assetLabel: tokenByContract.get(String(p.asset)) ?? String(p.asset),
+      protocolLabel,
+      targetBps: Number(p.target_bps),
+      deployedAmount: BigInt(p.deployed_amount).toString(),
+    };
+  });
 
   const navBig = BigInt(navUsd);
   const priceBig = BigInt(sharePriceUsd);
@@ -312,6 +355,7 @@ export async function fetchLiveDeployedVaultSnapshot(
     isValidVaultProvenance: Boolean(isValid),
     isCollateralEligible: Boolean(isEligible),
     strategyCount: Number(strategyCount),
+    positions,
   };
 }
 

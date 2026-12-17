@@ -99,10 +99,50 @@ pub trait ReflectorOracleInterface {
     fn lastprice(env: Env, asset: OracleAsset) -> Option<PriceData>;
 }
 
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PositionSnapshot {
+    pub adapter: Address,
+    pub venue: Address,
+    pub asset: Address,
+    pub target_bps: u32,
+    pub deployed_amount: i128,
+}
+
 #[contractclient(name = "YieldAdapterClient")]
 pub trait YieldAdapterInterface {
+    fn deposit(
+        env: Env,
+        vault: Address,
+        venue: Address,
+        asset: Address,
+        amount: i128,
+        min_out: i128,
+    ) -> i128;
+    fn withdraw(
+        env: Env,
+        vault: Address,
+        venue: Address,
+        asset: Address,
+        amount: i128,
+        min_out: i128,
+    ) -> i128;
     fn underlying_value(env: Env, vault: Address, venue: Address, asset: Address) -> i128;
+    fn liquidity_available(env: Env, venue: Address, asset: Address) -> i128;
     fn is_instant_withdrawal(env: Env, venue: Address) -> bool;
+}
+
+#[contractclient(name = "SoroswapAdapterClient")]
+pub trait SoroswapAdapterInterface {
+    fn swap_exact_in(
+        env: Env,
+        router: Address,
+        amount_in: i128,
+        amount_out_min: i128,
+        path: Vec<Address>,
+        recipient: Address,
+        deadline: u64,
+    ) -> i128;
 }
 
 #[contracttype]
@@ -542,8 +582,51 @@ impl TrussStrategyVaultContract {
 
         let vault_addr = env.current_contract_address();
         let token_client = token::Client::new(&env, &out_asset);
-        let idle_available = token_client.balance(&vault_addr);
+        let mut idle_available = token_client.balance(&vault_addr);
+
+        // Automatically unwind external yield venues if idle balance is insufficient.
         if idle_available < out_amount {
+            let allocations: Vec<AllocationTarget> = env
+                .storage()
+                .instance()
+                .get(&DataKey::Allocations)
+                .unwrap_or(Vec::new(&env));
+            for alloc in allocations.iter() {
+                if idle_available >= out_amount {
+                    break;
+                }
+                if alloc.asset == out_asset && alloc.adapter != vault_addr {
+                    let adapter_client = YieldAdapterClient::new(&env, &alloc.adapter);
+                    let ext_val =
+                        adapter_client.underlying_value(&vault_addr, &alloc.venue, &alloc.asset);
+                    if ext_val > 0 {
+                        let shortfall = out_amount - idle_available;
+                        let pull = if shortfall < ext_val {
+                            shortfall
+                        } else {
+                            ext_val
+                        };
+                        let received = adapter_client.withdraw(
+                            &vault_addr,
+                            &alloc.venue,
+                            &alloc.asset,
+                            &pull,
+                            &1,
+                        );
+                        idle_available = idle_available
+                            .checked_add(received)
+                            .ok_or(VaultError::MathOverflow)?;
+                    }
+                }
+            }
+        }
+
+        let final_out = if idle_available < out_amount {
+            idle_available
+        } else {
+            out_amount
+        };
+        if final_out < min_amount_out || final_out <= 0 {
             return Err(VaultError::InsufficientLiquidity);
         }
 
@@ -559,13 +642,331 @@ impl TrussStrategyVaultContract {
             .set(&DataKey::TotalShares, &(supply - shares));
         extend_instance_ttl(&env);
 
-        token_client.transfer(&vault_addr, &caller, &out_amount);
+        token_client.transfer(&vault_addr, &caller, &final_out);
 
         env.events().publish(
             (symbol_short!("vault"), symbol_short!("redeem")),
-            (caller, shares, out_asset, out_amount),
+            (caller, shares, out_asset, final_out),
         );
-        Ok(out_amount)
+        Ok(final_out)
+    }
+
+    // --- Phase 3: Multi-Venue Allocation, Unwind & Soroswap Swaps ---
+
+    /// Deploys `amount` of idle asset from this vault into a specific allowlisted allocation slot.
+    pub fn deploy_to_venue(
+        env: Env,
+        alloc_index: u32,
+        amount: i128,
+        min_out: i128,
+    ) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+        let alloc = allocations
+            .get(alloc_index)
+            .ok_or(VaultError::InvalidAllocations)?;
+
+        let vault_addr = env.current_contract_address();
+        if alloc.adapter == vault_addr || !core.is_adapter_allowed(&alloc.adapter) {
+            return Err(VaultError::UnsupportedAdapter);
+        }
+
+        let tok = token::Client::new(&env, &alloc.asset);
+        if tok.balance(&vault_addr) < amount {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        tok.transfer(&vault_addr, &alloc.adapter, &amount);
+        let credited = YieldAdapterClient::new(&env, &alloc.adapter).deposit(
+            &vault_addr,
+            &alloc.venue,
+            &alloc.asset,
+            &amount,
+            &min_out,
+        );
+        extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("deploy")),
+            (alloc_index, alloc.venue, alloc.asset, amount, credited),
+        );
+        Ok(credited)
+    }
+
+    /// Splits all idle balance of `asset` proportionally across matching external allocations
+    /// by their configured `target_bps` in one atomic transaction.
+    pub fn allocate_idle(
+        env: Env,
+        asset: Address,
+        min_out_bps: u32,
+    ) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if min_out_bps > TOTAL_BPS {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let tok = token::Client::new(&env, &asset);
+        let idle_total = tok.balance(&vault_addr);
+        if idle_total <= 0 {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+
+        let mut matching_indices: Vec<u32> = Vec::new(&env);
+        let mut total_matching_bps: u32 = 0;
+        for i in 0..allocations.len() {
+            let a = allocations.get(i).unwrap();
+            if a.asset == asset && a.adapter != vault_addr {
+                if !core.is_adapter_allowed(&a.adapter) {
+                    return Err(VaultError::UnsupportedAdapter);
+                }
+                matching_indices.push_back(i);
+                total_matching_bps = total_matching_bps
+                    .checked_add(a.target_bps)
+                    .ok_or(VaultError::MathOverflow)?;
+            }
+        }
+        if matching_indices.is_empty() || total_matching_bps == 0 {
+            return Err(VaultError::InvalidAllocations);
+        }
+
+        let mut remaining = idle_total;
+        let mut total_credited: i128 = 0;
+        let count = matching_indices.len();
+
+        for idx_pos in 0..count {
+            let alloc_idx = matching_indices.get(idx_pos).unwrap();
+            let alloc = allocations.get(alloc_idx).unwrap();
+            let slice = if idx_pos + 1 == count {
+                remaining
+            } else {
+                mul_div_down(
+                    idle_total,
+                    i128::from(alloc.target_bps),
+                    i128::from(total_matching_bps),
+                )?
+            };
+            if slice <= 0 {
+                continue;
+            }
+            remaining -= slice;
+
+            let min_out = mul_div_down(slice, i128::from(min_out_bps), i128::from(TOTAL_BPS))?;
+            tok.transfer(&vault_addr, &alloc.adapter, &slice);
+            let credited = YieldAdapterClient::new(&env, &alloc.adapter).deposit(
+                &vault_addr,
+                &alloc.venue,
+                &alloc.asset,
+                &slice,
+                &min_out,
+            );
+            total_credited = total_credited
+                .checked_add(credited)
+                .ok_or(VaultError::MathOverflow)?;
+        }
+
+        extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("alloc")),
+            (asset, idle_total, total_credited),
+        );
+        Ok(total_credited)
+    }
+
+    /// Withdraws `amount` of underlying asset from an external allocation back into vault idle balance.
+    pub fn withdraw_from_venue(
+        env: Env,
+        caller: Address,
+        alloc_index: u32,
+        amount: i128,
+        min_out: i128,
+    ) -> Result<i128, VaultError> {
+        caller.require_auth();
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        let cdp: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Cdp)
+            .ok_or(VaultError::NotInitialized)?;
+        if caller != owner && caller != cdp {
+            return Err(VaultError::Unauthorized);
+        }
+        if amount <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+        let alloc = allocations
+            .get(alloc_index)
+            .ok_or(VaultError::InvalidAllocations)?;
+        let vault_addr = env.current_contract_address();
+        if alloc.adapter == vault_addr {
+            return Err(VaultError::UnsupportedAdapter);
+        }
+
+        let received = YieldAdapterClient::new(&env, &alloc.adapter).withdraw(
+            &vault_addr,
+            &alloc.venue,
+            &alloc.asset,
+            &amount,
+            &min_out,
+        );
+        extend_instance_ttl(&env);
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("unwind")),
+            (alloc_index, alloc.venue, alloc.asset, received),
+        );
+        Ok(received)
+    }
+
+    /// Swaps idle `path[0]` into `path[last]` via an allowlisted Soroswap adapter.
+    /// Blocked while any shares are locked as TRSS collateral.
+    pub fn swap_idle(
+        env: Env,
+        soroswap_adapter: Address,
+        router: Address,
+        path: Vec<Address>,
+        amount_in: i128,
+        amount_out_min: i128,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        if Self::locked_shares(env.clone()) > 0 {
+            return Err(VaultError::CollateralLocked);
+        }
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if !core.is_adapter_allowed(&soroswap_adapter) {
+            return Err(VaultError::UnsupportedAdapter);
+        }
+        if amount_in <= 0 || path.len() < 2 {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let token_in = path.get(0).ok_or(VaultError::InvalidAmount)?;
+        let token_out = path.get(path.len() - 1).ok_or(VaultError::InvalidAmount)?;
+        if !Self::is_tracked_asset(&env, &token_in)? || !Self::is_tracked_asset(&env, &token_out)? {
+            return Err(VaultError::UnsupportedAsset);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let tok_in = token::Client::new(&env, &token_in);
+        if tok_in.balance(&vault_addr) < amount_in {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        tok_in.transfer(&vault_addr, &soroswap_adapter, &amount_in);
+        let received = SoroswapAdapterClient::new(&env, &soroswap_adapter).swap_exact_in(
+            &router,
+            &amount_in,
+            &amount_out_min,
+            &path,
+            &vault_addr,
+            &deadline,
+        );
+        extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("vault"), symbol_short!("swap")),
+            (token_in, token_out, amount_in, received),
+        );
+        Ok(received)
+    }
+
+    /// Returns live on-chain deployed underlying amount for each configured allocation slot.
+    pub fn position_breakdown(env: Env) -> Vec<PositionSnapshot> {
+        let vault_addr = env.current_contract_address();
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+        let mut out: Vec<PositionSnapshot> = Vec::new(&env);
+        for alloc in allocations.iter() {
+            let deployed = if alloc.adapter == vault_addr {
+                0
+            } else {
+                YieldAdapterClient::new(&env, &alloc.adapter).underlying_value(
+                    &vault_addr,
+                    &alloc.venue,
+                    &alloc.asset,
+                )
+            };
+            out.push_back(PositionSnapshot {
+                adapter: alloc.adapter,
+                venue: alloc.venue,
+                asset: alloc.asset,
+                target_bps: alloc.target_bps,
+                deployed_amount: deployed,
+            });
+        }
+        out
     }
 
     // --- Allocation Management & Collateral-Lock Safety ---

@@ -52,13 +52,14 @@ truss/
 - External verified protocols (Blend v2, DeFindex, Soroswap, Reflector): see [docs/integrations/COMPATIBILITY_MATRIX.md](docs/integrations/COMPATIBILITY_MATRIX.md).
 - Live Phase 2 TRUSS Testnet deployments (verified on-chain with real XLM deposit, Reflector NAV valuation, and redemption): see [docs/deployments/testnet.json](docs/deployments/testnet.json).
 
-| Deployed TRUSS Contract (Phase 2) | Stellar Testnet Contract ID |
+| Deployed TRUSS Contract (Phase 2 & 3) | Stellar Testnet Contract ID |
 |---|---|
 | `truss_core` | `CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7` |
 | `truss_factory` | `CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S` |
-| `blend_adapter` | `CBF2MKKOMJMR37ADVEHY6VBU45UBHTZDUYI4F6Y3JHMEOX7XCQDM4RAM` |
-| `defindex_adapter` | `CD2TASM3MYQM4V7PY54GKGBUI7NJJF3V2PJUAA55OTB6AEJSSQAPKQQH` |
-| `demo_strategy_vault` (isolated vault) | `CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN` |
+| `blend_adapter` (live Blend TestnetV2) | `CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4` |
+| `defindex_adapter` (live DeFindex Testnet) | `CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54` |
+| `soroswap_adapter` (live Soroswap Router) | `CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH` |
+| `multi_venue_strategy_vault` (`tMULTI`) | `CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL` |
 
 ---
 

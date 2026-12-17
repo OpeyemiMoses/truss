@@ -7,10 +7,12 @@
   "contracts": {
     "truss_core": "CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
     "truss_factory": "CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S",
-    "blend_adapter": "CBF2MKKOMJMR37ADVEHY6VBU45UBHTZDUYI4F6Y3JHMEOX7XCQDM4RAM",
-    "defindex_adapter": "CD2TASM3MYQM4V7PY54GKGBUI7NJJF3V2PJUAA55OTB6AEJSSQAPKQQH",
-    "truss_strategy_vault_wasm_hash": "22d1f9edd845fdef6c541e8cad76e9891c31a7c80ef7ea66cbf49a81044a9c3d",
-    "demo_strategy_vault": "CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN"
+    "blend_adapter": "CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+    "defindex_adapter": "CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54",
+    "truss_strategy_vault_wasm_hash": "7a6b53f902c58fcc6caff29e99e187ae92564f37edd0659b1917fae4e2b0759a",
+    "demo_strategy_vault": "CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN",
+    "soroswap_adapter": "CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH",
+    "multi_venue_strategy_vault": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL"
   },
   "explorerLinks": {
     "truss_core": "https://stellar.expert/explorer/testnet/contract/CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
@@ -18,7 +20,15 @@
     "demo_strategy_vault": "https://stellar.expert/explorer/testnet/contract/CBNUFJAP76GKFJSYE4674ED7I7F6S55LAVBLINPRHJW4WRGH6DVLR6FN",
     "createVaultTx": "https://stellar.expert/explorer/testnet/tx/284d63bdbef05a8d8b2f86ea73ef8028f52afb9bcc05f534d6fc167dbf8839fe",
     "depositTx": "https://stellar.expert/explorer/testnet/tx/7014e5eb940c7c5ddf63401887b772a2ec1cf1a6c3a003d947b2bbdc8396139c",
-    "redeemTx": "https://stellar.expert/explorer/testnet/tx/b54b359f0cc11bbe40f6368fee100725fdc375877c648d773470e1724ee32a9c"
+    "redeemTx": "https://stellar.expert/explorer/testnet/tx/b54b359f0cc11bbe40f6368fee100725fdc375877c648d773470e1724ee32a9c",
+    "blend_adapter": "https://stellar.expert/explorer/testnet/contract/CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+    "defindex_adapter": "https://stellar.expert/explorer/testnet/contract/CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54",
+    "soroswap_adapter": "https://stellar.expert/explorer/testnet/contract/CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH",
+    "multi_venue_strategy_vault": "https://stellar.expert/explorer/testnet/contract/CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
+    "phase3SwapTx": "https://stellar.expert/explorer/testnet/tx/270a4f35145519eaadfd208e877201193e92e47c3cb8004a19186ad5262f2c17",
+    "phase3AllocUsdcTx": "https://stellar.expert/explorer/testnet/tx/53e2572fdc20958f655ca18a9d3d01df0ca18a4171225c2fa198d51a6f041ac7",
+    "phase3AllocXlmTx": "https://stellar.expert/explorer/testnet/tx/68200b9606c535a544b4a3f22338d48f73489f2fbcbe047a7378609fc0002f76",
+    "phase3AutoUnwindRedeemTx": "https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
@@ -30,5 +40,64 @@
     "redeemedShares": "60703693",
     "redeemedXlmStroops": "499999995",
     "postRedeemNavUsd1e14": "607036941178319"
+  },
+  "updatedAt": "2026-12-17T23:34:02.109Z",
+  "phase3LiveVerification": {
+    "multiVaultId": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
+    "depositedXlmStroops": "1000000000",
+    "mintedShares": "120317586",
+    "swappedXlmInStroops": "500000000",
+    "soroswapReceivedBlendUsdcStroops": "122792470",
+    "navAfterMultiVenueAllocUsd1e14": "1829183200911563",
+    "sharePriceAfterAllocUsd1e14": "151600708648419",
+    "positionsAfterAlloc": [
+      {
+        "adapter": "CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+        "venue": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        "asset": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        "target_bps": 5000,
+        "deployed_amount": "122792472"
+      },
+      {
+        "adapter": "CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+        "venue": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "target_bps": 3000,
+        "deployed_amount": "299999999"
+      },
+      {
+        "adapter": "CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54",
+        "venue": "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6",
+        "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "target_bps": 2000,
+        "deployed_amount": "199998956"
+      }
+    ],
+    "autoUnwindRedeemedShares": "30079396",
+    "autoUnwindRedeemedXlmStroops": "379001836",
+    "postRedeemNavUsd1e14": "1373177686939439",
+    "positionsAfterRedeem": [
+      {
+        "adapter": "CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+        "venue": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        "asset": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        "target_bps": 5000,
+        "deployed_amount": "122792478"
+      },
+      {
+        "adapter": "CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4",
+        "venue": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+        "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "target_bps": 3000,
+        "deployed_amount": "0"
+      },
+      {
+        "adapter": "CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54",
+        "venue": "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6",
+        "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "target_bps": 2000,
+        "deployed_amount": "120996308"
+      }
+    ]
   }
 }
