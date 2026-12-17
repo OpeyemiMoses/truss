@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #090b0f;
+  color: #e6ebf2;
+  font-feature-settings: "tnum" on, "lnum" on;
+}

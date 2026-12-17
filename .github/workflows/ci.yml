@@ -1,0 +1,42 @@
+name: TRUSS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - name: Enforce zero em dashes
+        run: pnpm check:no-em-dash
+      - name: Verify fail-closed Stellar Testnet guards
+        run: pnpm check:network-guard
+      - name: TypeScript typecheck and tests
+        run: pnpm typecheck && pnpm test:ts
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - name: Install Stellar CLI
+        run: |
+          curl -sSL https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C /usr/local/bin stellar
+          stellar --version
+      - name: Run Soroban contract tests
+        run: cargo test --manifest-path contracts/Cargo.toml
+      - name: Build Soroban WASM contracts
+        run: stellar contract build --manifest-path contracts/Cargo.toml

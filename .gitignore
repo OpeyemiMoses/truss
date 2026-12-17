@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+.next/
+dist/
+build/
+out/
+target/
+*.wasm
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+.stellar/identity/
+
+# Logs & OS
+*.log
+.DS_Store
+.turbo/
+coverage/
