@@ -246,7 +246,8 @@ export function TrussDashboard() {
   const [txMessage, setTxMessage] = useState<string | null>(null);
   const [txExplorerUrl, setTxExplorerUrl] = useState<string | null>(null);
 
-  // Vault builder state (direct percentage number inputs, no sliders)
+  // Vault builder state (collapsed by default, direct percentage number inputs)
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [vaultName, setVaultName] = useState("Balanced Multi-Venue");
   const [vaultSymbol, setVaultSymbol] = useState("tBAL");
   const [blendUsdcInput, setBlendUsdcInput] = useState("50");
@@ -760,6 +761,7 @@ export function TrussDashboard() {
       "Preparing your personal strategy vault...",
       "Strategy vault created on Stellar."
     );
+    setBuilderOpen(false);
   }
 
   async function handleDepositStep1(vault: UserVaultItem) {
@@ -1836,7 +1838,10 @@ export function TrussDashboard() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setActiveTab("vaults")}
+                      onClick={() => {
+                        setBuilderOpen(true);
+                        setActiveTab("vaults");
+                      }}
                       className="truss-btn-secondary py-0.5 text-[12.5px] font-semibold text-[#090A0D]"
                     >
                       <span>Create Vault</span>
@@ -1922,6 +1927,7 @@ export function TrussDashboard() {
                                       } else if (r.tokenKey === "XLM" && blendXlmPct === 0) {
                                         toggleBuilderVenue("blendXlm");
                                       }
+                                      setBuilderOpen(true);
                                       setActiveTab("vaults");
                                     }}
                                     title={`Add Blend ${r.symbol} to strategy`}
@@ -1960,6 +1966,7 @@ export function TrussDashboard() {
                                 type="button"
                                 onClick={() => {
                                   if (defindexXlmPct === 0) toggleBuilderVenue("defindexXlm");
+                                  setBuilderOpen(true);
                                   setActiveTab("vaults");
                                 }}
                                 title="Add DeFindex XLM to strategy"
@@ -2063,20 +2070,39 @@ export function TrussDashboard() {
              ================================================================ */}
           {activeTab === "vaults" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-              {/* Left: Your Owned Vaults Only */}
-              <div className="lg:col-span-7 space-y-5">
-                <div className="flex items-center justify-between">
+              {/* Left (or Full Width when Builder is Collapsed): My Strategies */}
+              <div className={`${builderOpen ? "lg:col-span-7" : "lg:col-span-12"} space-y-5`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[20px] font-bold text-[#090A0D]">My Strategies</h2>
-                  {walletAddress && (
+                  <div className="flex items-center gap-4">
+                    {walletAddress && (
+                      <button
+                        type="button"
+                        onClick={() => loadUserPortfolio(walletAddress)}
+                        className="truss-btn-secondary py-1 text-[12.5px] font-medium text-[#525560] hover:text-[#090A0D]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Refresh</span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => loadUserPortfolio(walletAddress)}
-                      className="truss-btn-secondary py-1 text-[12.5px] font-medium text-[#525560] hover:text-[#090A0D]"
+                      onClick={() => setBuilderOpen((prev) => !prev)}
+                      className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#1E2028]"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Refresh</span>
+                      {builderOpen ? (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>Close Builder</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>New Strategy</span>
+                        </>
+                      )}
                     </button>
-                  )}
+                  </div>
                 </div>
 
                 {!walletAddress ? (
@@ -2120,11 +2146,21 @@ export function TrussDashboard() {
                   <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
                     <TrussMascot state="sleeping" tone="titanium" size={120} />
                     <div className="space-y-1.5">
-                      <h3 className="text-[17px] font-bold text-[#090A0D]">No vaults yet</h3>
+                      <h3 className="text-[17px] font-bold text-[#090A0D]">No strategies yet</h3>
                       <p className="text-[13px] text-[#646875]">
-                        Create your first strategy vault on the right.
+                        Build your first multi-venue Stellar yield strategy.
                       </p>
                     </div>
+                    {!builderOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setBuilderOpen(true)}
+                        className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-5 py-2.5 text-[13px] font-semibold text-white"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>New Strategy</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -2781,23 +2817,31 @@ export function TrussDashboard() {
                 )}
               </div>
 
-              {/* Right: Explore Venues (+ Picker) & Strategy Builder */}
+              {/* Right: Collapsible Strategy Builder (Opens on + New Strategy) */}
+              {builderOpen && (
               <div className="lg:col-span-5">
                 <form
                   onSubmit={handleCreateVault}
                   className="truss-card-light rounded-[22px] p-7 space-y-5"
                 >
                   <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                       <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
                       <h3 className="text-[17px] font-bold text-[#090A0D]">
                         Strategy Builder
                       </h3>
+                      <InfoTip
+                        align="left"
+                        text="Pick Stellar yield venues with +, set weights to 100%, and deploy your personal strategy vault."
+                      />
                     </div>
-                    <InfoTip
-                      align="right"
-                      text="Pick Stellar yield venues with +, set weights to 100%, and deploy your personal strategy vault."
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setBuilderOpen(false)}
+                      className="truss-underline text-[12px] font-medium text-[#525560] hover:text-[#090A0D]"
+                    >
+                      Close
+                    </button>
                   </div>
 
                   {/* Live Projected Blended APY Summary Strip */}
@@ -3049,6 +3093,7 @@ export function TrussDashboard() {
                   </button>
                 </form>
               </div>
+              )}
             </div>
           )}
 
