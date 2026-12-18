@@ -37,6 +37,9 @@ export interface LiveBlendReserveSnapshot {
   dRate: string;
   utilizationBps: number;
   collateralFactorBps: number;
+  borrowAprPct: number;
+  supplyAprPct: number;
+  supplyApyPct: number;
   lastUpdatedTimestamp: number;
   enabled: boolean;
 }
@@ -209,6 +212,11 @@ export async function fetchLiveBlendReserves(
     VERIFIED_TESTNET_TOKENS.BLEND_WBTC,
   ];
 
+  const poolConfig = await simulateRead<{
+    bstop_rate: number;
+  }>(server, poolId, "get_config").catch(() => ({ bstop_rate: 1_000_000 }));
+  const backstopTakeRate = Number(poolConfig.bstop_rate ?? 1_000_000) / 10_000_000;
+
   return Promise.all(
     trackedTokens.map(async (token): Promise<LiveBlendReserveSnapshot> => {
       const reserve = await simulateRead<{
@@ -217,11 +225,18 @@ export async function fetchLiveBlendReserves(
           d_supply: bigint;
           b_rate: bigint;
           d_rate: bigint;
+          ir_mod: bigint;
           last_time: bigint;
         };
         config: {
           c_factor: number;
           enabled: boolean;
+          r_base: number;
+          r_one: number;
+          r_two: number;
+          r_three: number;
+          util: number;
+          max_util: number;
         };
       }>(server, poolId, "get_reserve", [new Address(token.contractId).toScVal()]);
 
@@ -233,10 +248,34 @@ export async function fetchLiveBlendReserves(
       // Underlying supplied = b_supply * b_rate / 1e12; borrowed = d_supply * d_rate / 1e12
       const totalSupplied = (bSupply * bRate) / 1_000_000_000_000n;
       const totalBorrowed = (dSupply * dRate) / 1_000_000_000_000n;
-      const utilizationBps =
+      const utilization =
         totalSupplied > 0n
-          ? Number((totalBorrowed * 10_000n) / totalSupplied)
+          ? Number((totalBorrowed * 10_000_000n) / totalSupplied) / 10_000_000
           : 0;
+      const utilizationBps = Math.round(utilization * 10_000);
+
+      // Blend v2 3-slope reactive interest rate model (all parameters scaled by 1e7)
+      const uTarget = Number(reserve.config.util ?? 7_000_000) / 10_000_000;
+      const rBase = Number(reserve.config.r_base ?? 0) / 10_000_000;
+      const rOne = Number(reserve.config.r_one ?? 0) / 10_000_000;
+      const rTwo = Number(reserve.config.r_two ?? 0) / 10_000_000;
+      const rThree = Number(reserve.config.r_three ?? 0) / 10_000_000;
+      const irMod = Number(reserve.data.ir_mod ?? 10_000_000n) / 10_000_000;
+
+      let borrowApr = rBase;
+      if (utilization <= uTarget && uTarget > 0) {
+        borrowApr = irMod * (utilization / uTarget) * rOne + rBase;
+      } else if (utilization <= 0.95) {
+        const denom = Math.max(0.01, 0.95 - uTarget);
+        borrowApr = irMod * (rOne + ((utilization - uTarget) / denom) * rTwo) + rBase;
+      } else {
+        borrowApr = ((utilization - 0.95) / 0.05) * rThree + irMod * (rOne + rTwo) + rBase;
+      }
+
+      // Suppliers earn borrower APR * utilization * (1 - backstopTakeRate)
+      const supplyApr = Math.max(0, borrowApr * utilization * (1 - backstopTakeRate));
+      // Weekly compounding APY matching Blend SDK convention
+      const supplyApy = Math.pow(1 + supplyApr / 52, 52) - 1;
 
       // Blend c_factor uses 7 decimals (10_000_000 = 100%)
       const collateralFactorBps = Math.round(Number(reserve.config.c_factor) / 1_000);
@@ -252,6 +291,9 @@ export async function fetchLiveBlendReserves(
         dRate: dRate.toString(),
         utilizationBps,
         collateralFactorBps,
+        borrowAprPct: Number((borrowApr * 100).toFixed(2)),
+        supplyAprPct: Number((supplyApr * 100).toFixed(2)),
+        supplyApyPct: Number((supplyApy * 100).toFixed(2)),
         lastUpdatedTimestamp: Number(reserve.data.last_time),
         enabled: Boolean(reserve.config.enabled),
       };

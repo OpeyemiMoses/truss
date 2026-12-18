@@ -3,10 +3,12 @@ import { StrKey } from "@stellar/stellar-sdk";
 import {
   DEFAULT_TESTNET_HORIZON_URL,
   DEFAULT_TESTNET_RPC_URL,
+  DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   STELLAR_TESTNET_NETWORK,
   STELLAR_TESTNET_PASSPHRASE,
   VERIFIED_TESTNET_TOKENS,
   assertTestnetConfig,
+  fetchLiveBlendReserves,
   fetchWalletPortfolio,
 } from "@truss/stellar";
 
@@ -162,13 +164,18 @@ export async function GET(
       }
     }
 
-    // Retry Soroban RPC portfolio read; gracefully degrade to Horizon balances if RPC briefly hiccups
+    // Retry Soroban RPC portfolio read + live Blend rates in parallel
     let portfolio = null;
-    if (funded) {
-      portfolio = await withRetry(() => fetchWalletPortfolio(address, cfg.rpcUrl), 3).catch(
-        () => null
-      );
-    }
+    const [portfolioRes, blendReserves] = await Promise.all([
+      funded
+        ? withRetry(() => fetchWalletPortfolio(address, cfg.rpcUrl), 3).catch(() => null)
+        : Promise.resolve(null),
+      withRetry(() => fetchLiveBlendReserves(cfg.rpcUrl), 2).catch(() => []),
+    ]);
+    portfolio = portfolioRes;
+
+    const reserveByAsset = new Map(blendReserves.map((r) => [r.assetContractId, r]));
+    const xlmReserve = reserveByAsset.get(VERIFIED_TESTNET_TOKENS.XLM.contractId);
 
     const xlm = portfolio ? stroopsToFixed(portfolio.balances.xlm) : fallbackXlm;
     const usdcRaw = portfolio
@@ -181,12 +188,78 @@ export async function GET(
       const lockedShares = BigInt(item.cdpPosition?.lockedShares ?? "0");
       const debtRaw = BigInt(item.cdpPosition?.totalDebt ?? "0");
       const hfRaw = Number(item.cdpPosition?.healthFactor1e7 ?? "0") / 1e7;
+
+      const positions = item.vault.positions.map((p, index) => {
+        const isDefindex = p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter;
+        const protocolKey: "blend" | "defindex" = isDefindex ? "defindex" : "blend";
+        const matchedReserve = reserveByAsset.get(p.asset) ?? (isDefindex ? xlmReserve : undefined);
+
+        let apyPct: number | null = null;
+        let aprPct: number | null = null;
+        let utilizationPct: number | null = null;
+
+        if (matchedReserve) {
+          aprPct = matchedReserve.supplyAprPct;
+          utilizationPct = Number((matchedReserve.utilizationBps / 100).toFixed(2));
+          if (isDefindex) {
+            // DeFindex XLM Vault runs Blend XLM strategy with daily auto-compounding
+            const dailyApy = (Math.pow(1 + matchedReserve.supplyAprPct / 100 / 365, 365) - 1) * 100;
+            apyPct = Number(dailyApy.toFixed(2));
+          } else {
+            apyPct = matchedReserve.supplyApyPct;
+          }
+        }
+
+        const yieldSource = isDefindex
+          ? "Auto-compounded Blend XLM lending via DeFindex Vault"
+          : p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
+            ? "Borrower interest on Blend V2 USDC lending pool"
+            : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
+              ? "Borrower interest on Blend V2 XLM lending pool"
+              : `Borrower interest on Blend V2 ${p.assetLabel} pool`;
+
+        return {
+          index,
+          adapter: p.adapter,
+          venue: p.venue,
+          assetId: p.asset,
+          protocolKey,
+          protocol: p.protocolLabel,
+          asset: p.assetLabel,
+          yieldSource,
+          apyPct,
+          aprPct,
+          utilizationPct,
+          weightPct: Math.round(p.targetBps / 100),
+          deployed: stroopsToFixed(p.deployedAmount, 2),
+          deployedRaw: p.deployedAmount,
+        };
+      });
+
+      const hasRates = positions.some((pos) => pos.apyPct !== null);
+      const estimatedApyPct = hasRates
+        ? Number(
+            positions
+              .reduce((acc, pos) => acc + (pos.apyPct ?? 0) * (pos.weightPct / 100), 0)
+              .toFixed(2)
+          )
+        : null;
+      const estimatedAprPct = hasRates
+        ? Number(
+            positions
+              .reduce((acc, pos) => acc + (pos.aprPct ?? 0) * (pos.weightPct / 100), 0)
+              .toFixed(2)
+          )
+        : null;
+
       return {
         vaultId: item.vault.vaultContractId,
         name: item.vault.name,
         symbol: item.vault.symbol,
         navUsd: Number(item.vault.navUsdFormatted).toFixed(2),
         sharePriceUsd: Number(item.vault.sharePriceUsdFormatted).toFixed(4),
+        estimatedApyPct,
+        estimatedAprPct,
         unlockedShares: stroopsToFixed(item.ownerUnlockedShares, 4),
         unlockedSharesRaw: item.ownerUnlockedShares,
         lockedShares: stroopsToFixed(lockedShares.toString(), 4),
@@ -196,17 +269,7 @@ export async function GET(
         healthFactor: debtRaw > 0n ? hfRaw.toFixed(2) : null,
         liquidatable: Boolean(item.cdpPosition?.liquidatable),
         collateralEligible: item.vault.isCollateralEligible,
-        positions: item.vault.positions.map((p, index) => ({
-          index,
-          adapter: p.adapter,
-          venue: p.venue,
-          assetId: p.asset,
-          protocol: p.protocolLabel,
-          asset: p.assetLabel,
-          weightPct: Math.round(p.targetBps / 100),
-          deployed: stroopsToFixed(p.deployedAmount, 2),
-          deployedRaw: p.deployedAmount,
-        })),
+        positions,
       };
     });
 

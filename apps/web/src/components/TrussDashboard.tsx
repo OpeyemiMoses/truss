@@ -37,6 +37,7 @@ import {
   type LiveTestnetOverview,
 } from "@truss/stellar";
 import { TrussLockup, TrussMark } from "@/components/brand/TrussLogo";
+import { ProtocolLogo, type ProtocolKey } from "@/components/brand/ProtocolIcons";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
 import { AnimatedNumber, RiseIn, WriteOnText } from "@/components/ui/MotionPrimitives";
 import { formatFriendlyError } from "@/lib/format-error";
@@ -49,6 +50,8 @@ interface UserVaultItem {
   symbol: string;
   navUsd: string;
   sharePriceUsd: string;
+  estimatedApyPct: number | null;
+  estimatedAprPct: number | null;
   unlockedShares: string;
   unlockedSharesRaw: string;
   lockedShares: string;
@@ -63,8 +66,13 @@ interface UserVaultItem {
     adapter: string;
     venue: string;
     assetId: string;
+    protocolKey: ProtocolKey;
     protocol: string;
     asset: string;
+    yieldSource: string;
+    apyPct: number | null;
+    aprPct: number | null;
+    utilizationPct: number | null;
     weightPct: number;
     deployed: string;
     deployedRaw: string;
@@ -176,6 +184,15 @@ function formatRelativeTime(iso: string): string {
   return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
+function formatRatePct(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "--";
+  const decimals = value >= 100 ? 1 : 2;
+  return `${value.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}%`;
+}
+
 export function TrussDashboard() {
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
   const [marketData, setMarketData] = useState<LiveTestnetOverview | null>(null);
@@ -222,6 +239,59 @@ export function TrussDashboard() {
   const editBlendXlmPct = Math.max(0, Math.min(100, Number(editBlendXlmInput) || 0));
   const editDefindexXlmPct = Math.max(0, Math.min(100, Number(editDefindexXlmInput) || 0));
   const editTotalPct = editBlendUsdcPct + editBlendXlmPct + editDefindexXlmPct;
+
+  // Live on-chain venue yield rates derived directly from Blend V2 & DeFindex Stellar Testnet pools
+  const liveBlendUsdcReserve = marketData?.blendReserves.find((r) => r.tokenKey === "BLEND_USDC");
+  const liveBlendXlmReserve = marketData?.blendReserves.find((r) => r.tokenKey === "XLM");
+  const liveBlendUsdcApy = liveBlendUsdcReserve?.supplyApyPct ?? null;
+  const liveBlendUsdcApr = liveBlendUsdcReserve?.supplyAprPct ?? null;
+  const liveBlendUsdcUtil = liveBlendUsdcReserve
+    ? Number((liveBlendUsdcReserve.utilizationBps / 100).toFixed(1))
+    : null;
+  const liveBlendXlmApy = liveBlendXlmReserve?.supplyApyPct ?? null;
+  const liveBlendXlmApr = liveBlendXlmReserve?.supplyAprPct ?? null;
+  const liveBlendXlmUtil = liveBlendXlmReserve
+    ? Number((liveBlendXlmReserve.utilizationBps / 100).toFixed(1))
+    : null;
+  const liveDefindexXlmApy =
+    liveBlendXlmApr !== null
+      ? Number(((Math.pow(1 + liveBlendXlmApr / 100 / 365, 365) - 1) * 100).toFixed(2))
+      : null;
+  const liveDefindexXlmApr = liveBlendXlmApr;
+
+  const computeBlendedRate = (
+    usdcW: number,
+    xlmW: number,
+    defindexW: number,
+    kind: "apy" | "apr"
+  ): number | null => {
+    const rUsdc = kind === "apy" ? liveBlendUsdcApy : liveBlendUsdcApr;
+    const rXlm = kind === "apy" ? liveBlendXlmApy : liveBlendXlmApr;
+    const rDef = kind === "apy" ? liveDefindexXlmApy : liveDefindexXlmApr;
+    if (rUsdc === null || rXlm === null || rDef === null) return null;
+    const total = usdcW + xlmW + defindexW;
+    if (total <= 0) return 0;
+    return Number(((usdcW * rUsdc + xlmW * rXlm + defindexW * rDef) / total).toFixed(2));
+  };
+
+  const composerProjectedApy = computeBlendedRate(
+    blendUsdcPct,
+    blendXlmPct,
+    defindexXlmPct,
+    "apy"
+  );
+  const composerProjectedApr = computeBlendedRate(
+    blendUsdcPct,
+    blendXlmPct,
+    defindexXlmPct,
+    "apr"
+  );
+  const editProjectedApy = computeBlendedRate(
+    editBlendUsdcPct,
+    editBlendXlmPct,
+    editDefindexXlmPct,
+    "apy"
+  );
 
   // Borrow / Repay / Reserve Redeem state
   const [borrowVaultId, setBorrowVaultId] = useState("");
@@ -1073,55 +1143,107 @@ export function TrussDashboard() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-[13px]">
                       <thead>
-                        <tr className="border-b border-black/[0.07] text-[11.5px] uppercase tracking-wider text-[#767A87]">
-                          <th className="pb-3 font-medium">Asset</th>
-                          <th className="pb-3 font-medium">Venue</th>
-                          <th className="pb-3 font-medium text-right">Utilization</th>
-                          <th className="pb-3 font-medium text-right">Collateral Factor</th>
+                        <tr className="border-b border-black/[0.07] text-[11px] uppercase tracking-wider text-[#767A87]">
+                          <th className="pb-3 pr-3 font-medium">Venue &amp; Yield Source</th>
+                          <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
+                            Supply APY
+                          </th>
+                          <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
+                            Util.
+                          </th>
+                          <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
+                            Collateral
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.05]">
                         {!marketData &&
                           [0, 1, 2, 3].map((idx) => (
                             <tr key={idx}>
-                              <td className="py-3.5">
-                                <div className="h-4 w-12 rounded bg-black/[0.08] animate-pulse" />
+                              <td className="py-3.5 pr-3">
+                                <div className="flex items-center gap-3">
+                                  <div className="h-7 w-7 rounded-[8px] bg-black/[0.08] animate-pulse" />
+                                  <div className="space-y-1.5">
+                                    <div className="h-3.5 w-28 rounded bg-black/[0.08] animate-pulse" />
+                                    <div className="h-3 w-40 rounded bg-black/[0.06] animate-pulse" />
+                                  </div>
+                                </div>
                               </td>
-                              <td className="py-3.5">
-                                <div className="h-4 w-28 rounded bg-black/[0.06] animate-pulse" />
+                              <td className="py-3.5 pl-4 text-right">
+                                <div className="ml-auto h-4 w-16 rounded bg-black/[0.08] animate-pulse" />
                               </td>
-                              <td className="py-3.5 text-right">
-                                <div className="ml-auto h-4 w-14 rounded bg-black/[0.08] animate-pulse" />
+                              <td className="py-3.5 pl-4 text-right">
+                                <div className="ml-auto h-4 w-14 rounded bg-black/[0.06] animate-pulse" />
                               </td>
-                              <td className="py-3.5 text-right">
-                                <div className="ml-auto h-4 w-12 rounded bg-black/[0.06] animate-pulse" />
+                              <td className="py-3.5 pl-4 text-right">
+                                <div className="ml-auto h-4 w-10 rounded bg-black/[0.06] animate-pulse" />
                               </td>
                             </tr>
                           ))}
                         {(marketData?.blendReserves ?? []).map((r) => (
                           <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
-                            <td className="py-3.5 font-bold text-[#090A0D]">{r.symbol}</td>
-                            <td className="py-3.5 text-[#525560]">Blend Lending</td>
-                            <td className="py-3.5 text-right font-mono font-semibold text-[#090A0D]">
+                            <td className="py-3.5 pr-3">
+                              <div className="flex items-center gap-3">
+                                <ProtocolLogo protocol="blend" size={28} />
+                                <div>
+                                  <div className="font-bold text-[#090A0D]">
+                                    Blend Lending · {r.symbol}
+                                  </div>
+                                  <div className="text-[11.5px] text-[#767A87]">
+                                    Borrower interest on Blend V2 {r.symbol} pool
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 pl-4 text-right font-mono whitespace-nowrap">
+                              <div className="font-bold text-[#090A0D]">
+                                {formatRatePct(r.supplyApyPct)}
+                              </div>
+                              <div className="text-[11px] text-[#767A87]">
+                                {formatRatePct(r.supplyAprPct)} APR
+                              </div>
+                            </td>
+                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#090A0D] whitespace-nowrap">
                               <AnimatedNumber
                                 value={r.utilizationBps / 100}
-                                decimals={2}
+                                decimals={1}
                                 suffix="%"
                               />
                             </td>
-                            <td className="py-3.5 text-right font-mono text-[#525560]">
+                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
                               {(r.collateralFactorBps / 100).toFixed(0)}%
                             </td>
                           </tr>
                         ))}
                         {marketData && (
                           <tr className="hover:bg-[#FAFAFC]">
-                            <td className="py-3.5 font-bold text-[#090A0D]">XLM</td>
-                            <td className="py-3.5 text-[#525560]">DeFindex Auto-Compound</td>
-                            <td className="py-3.5 text-right font-mono font-semibold text-[#090A0D]">
+                            <td className="py-3.5 pr-3">
+                              <div className="flex items-center gap-3">
+                                <ProtocolLogo protocol="defindex" size={28} />
+                                <div>
+                                  <div className="font-bold text-[#090A0D]">
+                                    DeFindex Vault · XLM
+                                  </div>
+                                  <div className="text-[11.5px] text-[#767A87]">
+                                    Auto-compounded Blend XLM yield strategy
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 pl-4 text-right font-mono whitespace-nowrap">
+                              <div className="font-bold text-[#090A0D]">
+                                {formatRatePct(liveDefindexXlmApy)}
+                              </div>
+                              <div className="text-[11px] text-[#767A87]">
+                                {formatRatePct(liveDefindexXlmApr)} base APR
+                              </div>
+                            </td>
+                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#090A0D] whitespace-nowrap">
                               Active
                             </td>
-                            <td className="py-3.5 text-right font-mono text-[#525560]">Instant</td>
+                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
+                              Instant
+                            </td>
                           </tr>
                         )}
                       </tbody>
@@ -1282,19 +1404,34 @@ export function TrussDashboard() {
                   <div className="space-y-4">
                     {portfolio!.vaults.map((v) => (
                       <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-5">
-                        <div className="flex items-start justify-between gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-4">
                           <div>
                             <div className="text-[16px] font-bold text-[#090A0D]">{v.name}</div>
                             <div className="text-[12.5px] text-[#646875]">
                               {v.symbol} · Share price ${v.sharePriceUsd}
                             </div>
                           </div>
-                          <div className="text-right">
-                            <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
-                              Vault Value
+                          <div className="flex items-start gap-6 text-right">
+                            <div>
+                              <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
+                                Live Est. APY
+                              </div>
+                              <div className="text-[20px] font-extrabold font-mono text-[#090A0D]">
+                                {formatRatePct(v.estimatedApyPct)}
+                              </div>
+                              {v.estimatedAprPct !== null && (
+                                <div className="text-[11px] font-mono text-[#767A87]">
+                                  {formatRatePct(v.estimatedAprPct)} APR
+                                </div>
+                              )}
                             </div>
-                            <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
-                              <AnimatedNumber value={Number(v.navUsd)} decimals={2} prefix="$" />
+                            <div>
+                              <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
+                                Vault Value
+                              </div>
+                              <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
+                                <AnimatedNumber value={Number(v.navUsd)} decimals={2} prefix="$" />
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -1426,15 +1563,34 @@ export function TrussDashboard() {
                             {v.positions.map((p) => (
                               <div
                                 key={`${v.vaultId}-${p.index}`}
-                                className="rounded-xl bg-[#FAFAFC] border border-black/[0.05] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]"
+                                className="rounded-xl bg-[#FAFAFC] border border-black/[0.05] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-[12px]"
                               >
-                                <div className="min-w-0">
-                                  <span className="font-semibold text-[#090A0D]">{p.protocol}</span>
-                                  <span className="text-[#767A87]"> · {p.asset}</span>
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <ProtocolLogo protocol={p.protocolKey} size={28} />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-semibold text-[#090A0D]">
+                                        {p.protocol}
+                                      </span>
+                                      <span className="text-[#767A87]">· {p.asset}</span>
+                                    </div>
+                                    <div className="text-[11px] text-[#767A87] truncate">
+                                      {p.yieldSource}
+                                      {p.utilizationPct !== null
+                                        ? ` (${p.utilizationPct}% util)`
+                                        : ""}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="flex items-center gap-3 shrink-0 font-mono">
-                                  <span className="font-bold text-[#090A0D]">{p.weightPct}%</span>
-                                  <span className="text-[#646875]">({p.deployed} deployed)</span>
+                                <div className="flex items-center gap-3.5 shrink-0 font-mono">
+                                  <div className="text-right">
+                                    <div className="font-bold text-[#090A0D]">
+                                      {formatRatePct(p.apyPct)} APY
+                                    </div>
+                                    <div className="text-[10.5px] text-[#767A87]">
+                                      {p.weightPct}% weight · {p.deployed} deployed
+                                    </div>
+                                  </div>
                                   {BigInt(p.deployedRaw || "0") > 0n && (
                                     <button
                                       type="button"
@@ -1453,10 +1609,17 @@ export function TrussDashboard() {
                           {/* Inline Deployed Strategy Weight Editor */}
                           {editingVaultId === v.vaultId && (
                             <div className="mt-3 rounded-xl bg-[#F4F5F8] border border-black/[0.08] p-4 space-y-4">
-                              <div className="flex items-center justify-between text-[12px]">
-                                <span className="font-bold text-[#090A0D]">
-                                  Edit Strategy Weights
-                                </span>
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                <div>
+                                  <span className="font-bold text-[#090A0D]">
+                                    Edit Strategy Weights
+                                  </span>
+                                  {editProjectedApy !== null && (
+                                    <span className="ml-2.5 font-mono text-[11.5px] text-[#525560]">
+                                      Projected: {formatRatePct(editProjectedApy)} APY
+                                    </span>
+                                  )}
+                                </div>
                                 <span
                                   className={`font-mono font-bold ${
                                     editTotalPct === 100 ? "text-[#090A0D]" : "text-[#DC2626]"
@@ -1568,36 +1731,79 @@ export function TrussDashboard() {
                   onSubmit={handleCreateVault}
                   className="truss-card-light rounded-[22px] p-7 space-y-6"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
-                    <h3 className="text-[17px] font-bold text-[#090A0D]">Create Strategy Vault</h3>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
+                      <h3 className="text-[17px] font-bold text-[#090A0D]">
+                        Create Strategy Vault
+                      </h3>
+                    </div>
                   </div>
 
-                  {/* Quick Strategy Presets with Explanation */}
+                  {/* Live Projected Blended APY Summary Strip */}
+                  <div className="rounded-xl bg-[#090A0D] text-white px-4 py-3.5 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-[11px] uppercase tracking-wider text-[#9CA1B0]">
+                        Projected Strategy APY
+                      </div>
+                      <div className="text-[11.5px] text-[#9CA1B0] mt-0.5">
+                        Live weighted rate from Stellar yield pools
+                      </div>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      {!marketData ? (
+                        <div className="h-6 w-20 rounded bg-white/15 animate-pulse ml-auto" />
+                      ) : (
+                        <>
+                          <div className="text-[22px] font-extrabold leading-tight">
+                            {formatRatePct(composerProjectedApy)}
+                          </div>
+                          <div className="text-[11px] text-[#9CA1B0]">
+                            {formatRatePct(composerProjectedApr)} base APR
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Strategy Presets with Live APY & Explanation */}
                   <div className="space-y-3 border-b border-black/[0.06] pb-4">
                     <div className="flex flex-wrap items-center gap-4 text-[12px]">
-                      {STRATEGY_PRESETS.map((preset) => (
-                        <button
-                          key={preset.symbol}
-                          type="button"
-                          data-active={vaultSymbol === preset.symbol ? "true" : "false"}
-                          onClick={() => {
-                            setVaultName(preset.name);
-                            setVaultSymbol(preset.symbol);
-                            setBlendUsdcInput(String(preset.blendUsdc));
-                            setBlendXlmInput(String(preset.blendXlm));
-                            setDefindexXlmInput(String(preset.defindexXlm));
-                            setSelectedPresetSummary(preset.summary);
-                          }}
-                          className={`truss-underline py-0.5 font-semibold ${
-                            vaultSymbol === preset.symbol
-                              ? "text-[#090A0D]"
-                              : "text-[#525560] hover:text-[#090A0D]"
-                          }`}
-                        >
-                          {preset.name}
-                        </button>
-                      ))}
+                      {STRATEGY_PRESETS.map((preset) => {
+                        const presetApy = computeBlendedRate(
+                          preset.blendUsdc,
+                          preset.blendXlm,
+                          preset.defindexXlm,
+                          "apy"
+                        );
+                        return (
+                          <button
+                            key={preset.symbol}
+                            type="button"
+                            data-active={vaultSymbol === preset.symbol ? "true" : "false"}
+                            onClick={() => {
+                              setVaultName(preset.name);
+                              setVaultSymbol(preset.symbol);
+                              setBlendUsdcInput(String(preset.blendUsdc));
+                              setBlendXlmInput(String(preset.blendXlm));
+                              setDefindexXlmInput(String(preset.defindexXlm));
+                              setSelectedPresetSummary(preset.summary);
+                            }}
+                            className={`truss-underline py-0.5 font-semibold ${
+                              vaultSymbol === preset.symbol
+                                ? "text-[#090A0D]"
+                                : "text-[#525560] hover:text-[#090A0D]"
+                            }`}
+                          >
+                            <span>{preset.name}</span>
+                            {presetApy !== null && (
+                              <span className="font-mono text-[11px] text-[#767A87]">
+                                ({formatRatePct(presetApy)})
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                     <p className="text-[12px] leading-relaxed text-[#646875]">
                       {selectedPresetSummary}
@@ -1668,12 +1874,17 @@ export function TrussDashboard() {
                     </div>
                   </div>
 
-                  {/* Direct Percentage Number Text Inputs (No Sliders) */}
+                  {/* Direct Percentage Number Text Inputs with Live APY, Yield Source & Protocol Logos */}
                   <div className="space-y-3">
                     {[
                       {
                         label: "Blend USDC Lending",
-                        hint: "Stablecoin lending yield",
+                        protocolKey: "blend" as ProtocolKey,
+                        apy: liveBlendUsdcApy,
+                        hint:
+                          liveBlendUsdcUtil !== null
+                            ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% util)`
+                            : "Borrower interest on Blend V2 USDC lending pool",
                         value: blendUsdcInput,
                         onChange: (v: string) => {
                           setBlendUsdcInput(v);
@@ -1688,7 +1899,12 @@ export function TrussDashboard() {
                       },
                       {
                         label: "Blend XLM Lending",
-                        hint: "Native XLM lending pool",
+                        protocolKey: "blend" as ProtocolKey,
+                        apy: liveBlendXlmApy,
+                        hint:
+                          liveBlendXlmUtil !== null
+                            ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% util)`
+                            : "Borrower interest on Blend V2 XLM lending pool",
                         value: blendXlmInput,
                         onChange: (v: string) => {
                           setBlendXlmInput(v);
@@ -1703,7 +1919,9 @@ export function TrussDashboard() {
                       },
                       {
                         label: "DeFindex Auto-Compound XLM",
-                        hint: "Automated compounding vault",
+                        protocolKey: "defindex" as ProtocolKey,
+                        apy: liveDefindexXlmApy,
+                        hint: "Auto-compounded Blend XLM lending via DeFindex Vault",
                         value: defindexXlmInput,
                         onChange: (v: string) => {
                           setDefindexXlmInput(v);
@@ -1719,13 +1937,27 @@ export function TrussDashboard() {
                     ].map((row) => (
                       <div
                         key={row.label}
-                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-4 py-3 flex items-center justify-between gap-3"
+                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-3 flex items-center justify-between gap-3"
                       >
-                        <div>
-                          <div className="text-[12.5px] font-semibold text-[#090A0D]">
-                            {row.label}
+                        <div className="flex items-start gap-3 min-w-0">
+                          <ProtocolLogo
+                            protocol={row.protocolKey}
+                            size={30}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[12.5px] font-semibold text-[#090A0D]">
+                                {row.label}
+                              </span>
+                              <span className="text-[11px] font-mono font-bold text-[#090A0D]">
+                                {formatRatePct(row.apy)} APY
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#767A87] leading-snug">
+                              {row.hint}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[#767A87]">{row.hint}</div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -2046,7 +2278,10 @@ export function TrussDashboard() {
                       <ArrowLeftRight className="w-4 h-4 text-[#090A0D]" />
                       <h2 className="text-[18px] font-bold text-[#090A0D]">Swap Assets</h2>
                     </div>
-                    <span className="text-[12px] text-[#767A87]">Live Soroswap Routing</span>
+                    <div className="flex items-center gap-2 text-[12px] text-[#646875]">
+                      <ProtocolLogo protocol="soroswap" size={22} />
+                      <span>Live Soroswap Routing</span>
+                    </div>
                   </div>
 
                   {/* Input Asset with Max button */}
@@ -2216,13 +2451,16 @@ export function TrussDashboard() {
                       key={mkt.pairContractId}
                       className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 flex items-center justify-between gap-4"
                     >
-                      <div>
-                        <div className="text-[14px] font-bold text-[#090A0D]">
-                          TRSS / {mkt.quoteSymbol}
-                        </div>
-                        <div className="text-[12px] text-[#646875] font-mono">
-                          {formatStroops(mkt.trssReserve, 1)} TRSS ·{" "}
-                          {formatStroops(mkt.quoteReserve, 1)} {mkt.quoteSymbol}
+                      <div className="flex items-center gap-3">
+                        <ProtocolLogo protocol="soroswap" size={28} />
+                        <div>
+                          <div className="text-[14px] font-bold text-[#090A0D]">
+                            TRSS / {mkt.quoteSymbol}
+                          </div>
+                          <div className="text-[12px] text-[#646875] font-mono">
+                            {formatStroops(mkt.trssReserve, 1)} TRSS ·{" "}
+                            {formatStroops(mkt.quoteReserve, 1)} {mkt.quoteSymbol}
+                          </div>
                         </div>
                       </div>
                       <div className="text-right">
@@ -2238,9 +2476,14 @@ export function TrussDashboard() {
                       key={pair.pairContractId}
                       className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 flex items-center justify-between gap-4"
                     >
-                      <div>
-                        <div className="text-[14px] font-bold text-[#090A0D]">{pair.label}</div>
-                        <div className="text-[12px] text-[#646875]">Active Soroswap pool</div>
+                      <div className="flex items-center gap-3">
+                        <ProtocolLogo protocol="soroswap" size={28} />
+                        <div>
+                          <div className="text-[14px] font-bold text-[#090A0D]">{pair.label}</div>
+                          <div className="text-[12px] text-[#646875]">
+                            Soroswap AMM liquidity pool
+                          </div>
+                        </div>
                       </div>
                       <div className="text-right text-[12px] font-mono text-[#525560]">
                         {formatStroops(pair.reserve0, 0)} / {formatStroops(pair.reserve1, 0)}
