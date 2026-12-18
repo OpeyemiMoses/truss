@@ -59,10 +59,15 @@ interface UserVaultItem {
   liquidatable: boolean;
   collateralEligible: boolean;
   positions: Array<{
+    index: number;
+    adapter: string;
+    venue: string;
+    assetId: string;
     protocol: string;
     asset: string;
     weightPct: number;
     deployed: string;
+    deployedRaw: string;
   }>;
 }
 
@@ -96,6 +101,7 @@ interface SwapQuoteData {
   expectedAmountOut: string;
   minAmountOut: string;
   hopCount: number;
+  path: string[];
   pathLabels: string[];
   priceImpactBps: number;
 }
@@ -205,6 +211,17 @@ export function TrussDashboard() {
   const [depositVaultId, setDepositVaultId] = useState("");
   const [depositAmountXlm, setDepositAmountXlm] = useState("50");
   const [redeemSharesInput, setRedeemSharesInput] = useState("10");
+
+  // Deployed Strategy Management editor state
+  const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
+  const [editBlendUsdcInput, setEditBlendUsdcInput] = useState("50");
+  const [editBlendXlmInput, setEditBlendXlmInput] = useState("30");
+  const [editDefindexXlmInput, setEditDefindexXlmInput] = useState("20");
+
+  const editBlendUsdcPct = Math.max(0, Math.min(100, Number(editBlendUsdcInput) || 0));
+  const editBlendXlmPct = Math.max(0, Math.min(100, Number(editBlendXlmInput) || 0));
+  const editDefindexXlmPct = Math.max(0, Math.min(100, Number(editDefindexXlmInput) || 0));
+  const editTotalPct = editBlendUsdcPct + editBlendXlmPct + editDefindexXlmPct;
 
   // Borrow / Repay / Reserve Redeem state
   const [borrowVaultId, setBorrowVaultId] = useState("");
@@ -544,6 +561,145 @@ export function TrussDashboard() {
       },
       "Preparing atomic withdrawal...",
       `Withdrew ${shares} shares back to XLM.`
+    );
+  }
+
+  function openVaultEditor(vault: UserVaultItem) {
+    if (editingVaultId === vault.vaultId) {
+      setEditingVaultId(null);
+      return;
+    }
+    let bUsdc = 0;
+    let bXlm = 0;
+    let dXlm = 0;
+    for (const p of vault.positions) {
+      if (
+        p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter &&
+        p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
+      ) {
+        bUsdc += p.weightPct;
+      } else if (
+        p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter &&
+        p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId
+      ) {
+        bXlm += p.weightPct;
+      } else if (p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter) {
+        dXlm += p.weightPct;
+      }
+    }
+    if (bUsdc + bXlm + dXlm === 0) {
+      bUsdc = 50;
+      bXlm = 30;
+      dXlm = 20;
+    }
+    setEditBlendUsdcInput(String(bUsdc));
+    setEditBlendXlmInput(String(bXlm));
+    setEditDefindexXlmInput(String(dXlm));
+    setEditingVaultId(vault.vaultId);
+  }
+
+  async function handleUpdateVaultAllocations(vault: UserVaultItem) {
+    if (!walletAddress) return;
+    if (BigInt(vault.lockedSharesRaw) > 0n) {
+      setTxState("error");
+      setTxMessage(
+        "Strategy weights cannot be edited while shares are locked as TRSS collateral."
+      );
+      return;
+    }
+    if (editTotalPct !== 100) {
+      setTxState("error");
+      setTxMessage(`Updated weights must total 100% (currently ${editTotalPct}%).`);
+      return;
+    }
+
+    const allocations: Array<{
+      adapter: string;
+      venue: string;
+      asset: string;
+      targetBps: number;
+    }> = [];
+    if (editBlendUsdcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+        targetBps: editBlendUsdcPct * 100,
+      });
+    }
+    if (editBlendXlmPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        targetBps: editBlendXlmPct * 100,
+      });
+    }
+    if (editDefindexXlmPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.defindex.xlmVault,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        targetBps: editDefindexXlmPct * 100,
+      });
+    }
+
+    await executeWalletAction(
+      {
+        type: "vault_set_allocations",
+        sourceAddress: walletAddress,
+        vaultId: vault.vaultId,
+        allocations,
+      },
+      `Updating strategy weights for ${vault.name}...`,
+      `Updated allocation weights on ${vault.name}.`
+    );
+    setEditingVaultId(null);
+  }
+
+  async function handleAllocateIdle(vault: UserVaultItem) {
+    if (!walletAddress) return;
+    await executeWalletAction(
+      {
+        type: "vault_allocate_idle",
+        sourceAddress: walletAddress,
+        vaultId: vault.vaultId,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        minOutBps: 9500,
+      },
+      `Deploying idle XLM in ${vault.name} into yield venues...`,
+      `Allocated idle XLM across your configured venues in ${vault.name}.`
+    );
+  }
+
+  async function handleUnwindVenue(vault: UserVaultItem, allocIndex: number, deployedRaw: string) {
+    if (!walletAddress) return;
+    if (BigInt(deployedRaw || "0") <= 0n) return;
+    await executeWalletAction(
+      {
+        type: "vault_withdraw_from_venue",
+        sourceAddress: walletAddress,
+        vaultId: vault.vaultId,
+        allocIndex,
+        amount: deployedRaw,
+      },
+      `Pulling deployed liquidity back into ${vault.name}...`,
+      `Unwound venue position back to idle balance in ${vault.name}.`
+    );
+  }
+
+  async function handleDirectSwap() {
+    if (!walletAddress || !swapQuote) return;
+    await executeWalletAction(
+      {
+        type: "soroswap_direct_swap",
+        sourceAddress: walletAddress,
+        path: swapQuote.path,
+        amountIn: swapQuote.amountIn,
+        amountOutMin: swapQuote.minAmountOut,
+      },
+      `Swapping ${swapAmount} ${swapInKey} to ${swapOutKey} via Soroswap...`,
+      `Swapped ${swapAmount} ${swapInKey} to ${swapOutKey} on Stellar.`
     );
   }
 
@@ -1236,6 +1392,170 @@ export function TrussDashboard() {
                             </button>
                           </div>
                         </div>
+
+                        {/* Current Venue Allocations + Deploy / Manage Strategy Actions */}
+                        <div className="pt-4 border-t border-black/[0.06] space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11.5px] uppercase tracking-wider text-[#767A87]">
+                              Strategy Allocations
+                            </span>
+                            <div className="flex items-center gap-4">
+                              <button
+                                type="button"
+                                onClick={() => handleAllocateIdle(v)}
+                                disabled={txState === "busy"}
+                                className="truss-underline text-[12px] font-semibold text-[#090A0D] disabled:opacity-40"
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                <span>Allocate Idle</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openVaultEditor(v)}
+                                className="truss-underline text-[12px] font-semibold text-[#090A0D]"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                <span>
+                                  {editingVaultId === v.vaultId ? "Close Editor" : "Manage Strategy"}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            {v.positions.map((p) => (
+                              <div
+                                key={`${v.vaultId}-${p.index}`}
+                                className="rounded-xl bg-[#FAFAFC] border border-black/[0.05] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-semibold text-[#090A0D]">{p.protocol}</span>
+                                  <span className="text-[#767A87]"> · {p.asset}</span>
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0 font-mono">
+                                  <span className="font-bold text-[#090A0D]">{p.weightPct}%</span>
+                                  <span className="text-[#646875]">({p.deployed} deployed)</span>
+                                  {BigInt(p.deployedRaw || "0") > 0n && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnwindVenue(v, p.index, p.deployedRaw)}
+                                      disabled={txState === "busy"}
+                                      className="truss-underline text-[11px] font-sans font-semibold text-[#090A0D] disabled:opacity-40"
+                                    >
+                                      Unwind
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Inline Deployed Strategy Weight Editor */}
+                          {editingVaultId === v.vaultId && (
+                            <div className="mt-3 rounded-xl bg-[#F4F5F8] border border-black/[0.08] p-4 space-y-4">
+                              <div className="flex items-center justify-between text-[12px]">
+                                <span className="font-bold text-[#090A0D]">
+                                  Edit Strategy Weights
+                                </span>
+                                <span
+                                  className={`font-mono font-bold ${
+                                    editTotalPct === 100 ? "text-[#090A0D]" : "text-[#DC2626]"
+                                  }`}
+                                >
+                                  Total: {editTotalPct}% / 100%
+                                </span>
+                              </div>
+
+                              {BigInt(v.lockedSharesRaw) > 0n && (
+                                <p className="text-[12px] text-[#B45309]">
+                                  Weights are protected while vault shares back active TRSS debt.
+                                  Repay and unlock shares first to update this strategy.
+                                </p>
+                              )}
+
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                {[
+                                  {
+                                    label: "Blend USDC %",
+                                    val: editBlendUsdcInput,
+                                    set: setEditBlendUsdcInput,
+                                    fill: () =>
+                                      setEditBlendUsdcInput(
+                                        String(
+                                          Math.max(0, 100 - editBlendXlmPct - editDefindexXlmPct)
+                                        )
+                                      ),
+                                  },
+                                  {
+                                    label: "Blend XLM %",
+                                    val: editBlendXlmInput,
+                                    set: setEditBlendXlmInput,
+                                    fill: () =>
+                                      setEditBlendXlmInput(
+                                        String(
+                                          Math.max(0, 100 - editBlendUsdcPct - editDefindexXlmPct)
+                                        )
+                                      ),
+                                  },
+                                  {
+                                    label: "DeFindex XLM %",
+                                    val: editDefindexXlmInput,
+                                    set: setEditDefindexXlmInput,
+                                    fill: () =>
+                                      setEditDefindexXlmInput(
+                                        String(Math.max(0, 100 - editBlendUsdcPct - editBlendXlmPct))
+                                      ),
+                                  },
+                                ].map((f) => (
+                                  <label key={f.label} className="space-y-1 text-[11.5px]">
+                                    <div className="flex justify-between text-[#525560]">
+                                      <span>{f.label}</span>
+                                      <button
+                                        type="button"
+                                        onClick={f.fill}
+                                        className="font-mono font-bold uppercase text-[#090A0D]"
+                                      >
+                                        Max
+                                      </button>
+                                    </div>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      step={1}
+                                      value={f.val}
+                                      onChange={(e) => f.set(e.target.value)}
+                                      disabled={BigInt(v.lockedSharesRaw) > 0n}
+                                      className="w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] disabled:opacity-45 focus:border-[#090A0D] focus:outline-none"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center justify-end gap-4">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingVaultId(null)}
+                                  className="truss-underline text-[12px] font-medium text-[#525560]"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateVaultAllocations(v)}
+                                  disabled={
+                                    BigInt(v.lockedSharesRaw) > 0n ||
+                                    editTotalPct !== 100 ||
+                                    txState === "busy"
+                                  }
+                                  className="truss-btn-primary bg-[#090A0D] text-white px-4 py-2 text-[12.5px] font-semibold disabled:opacity-40"
+                                >
+                                  Save Strategy Weights
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1849,14 +2169,23 @@ export function TrussDashboard() {
 
                   <button
                     type="button"
-                    onClick={walletAddress ? () => setActiveTab("vaults") : handleConnectWallet}
-                    className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028]"
+                    onClick={walletAddress ? handleDirectSwap : handleConnectWallet}
+                    disabled={
+                      walletAddress
+                        ? !swapQuote || quotingSwap || txState === "busy" || swapInKey === swapOutKey
+                        : false
+                    }
+                    className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
                   >
-                    <Wallet className="w-4 h-4" />
+                    <ArrowLeftRight className="w-4 h-4" />
                     <span>
-                      {walletAddress
-                        ? "Execute swap via your Strategy Vault"
-                        : "Connect Wallet to Swap"}
+                      {!walletAddress
+                        ? "Connect Wallet to Swap"
+                        : swapInKey === swapOutKey
+                          ? "Select two different assets"
+                          : !swapQuote
+                            ? "Enter amount to quote"
+                            : `Swap ${swapAmount} ${swapInKey} for ${swapOutKey}`}
                     </span>
                   </button>
                 </div>

@@ -83,6 +83,32 @@ export type TrussTxAction =
       minAmountOut?: string;
     }
   | {
+      type: "vault_set_allocations";
+      sourceAddress: string;
+      vaultId: string;
+      allocations: Array<{
+        adapter: string;
+        venue: string;
+        asset: string;
+        targetBps: number;
+      }>;
+    }
+  | {
+      type: "vault_withdraw_from_venue";
+      sourceAddress: string;
+      vaultId: string;
+      allocIndex: number;
+      amount: string;
+    }
+  | {
+      type: "soroswap_direct_swap";
+      sourceAddress: string;
+      path: string[];
+      amountIn: string;
+      amountOutMin: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
       type: "cdp_lock_and_borrow";
       sourceAddress: string;
       vaultId: string;
@@ -209,6 +235,53 @@ function buildOperationForAction(action: TrussTxAction): xdr.Operation {
         new Address(action.outAsset).toScVal(),
         nativeToScVal(BigInt(action.minAmountOut ?? "1"), { type: "i128" })
       );
+
+    case "vault_set_allocations": {
+      const allocVec = xdr.ScVal.scvVec(
+        action.allocations.map((a) =>
+          xdr.ScVal.scvMap([
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("adapter"),
+              val: new Address(a.adapter).toScVal(),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("asset"),
+              val: new Address(a.asset).toScVal(),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("target_bps"),
+              val: xdr.ScVal.scvU32(a.targetBps),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("venue"),
+              val: new Address(a.venue).toScVal(),
+            }),
+          ])
+        )
+      );
+      return new Contract(action.vaultId).call("set_allocations", allocVec);
+    }
+
+    case "vault_withdraw_from_venue":
+      return new Contract(action.vaultId).call(
+        "withdraw_from_venue",
+        xdr.ScVal.scvU32(action.allocIndex),
+        nativeToScVal(BigInt(action.amount), { type: "i128" })
+      );
+
+    case "soroswap_direct_swap": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).call(
+        "swap_exact_tokens_for_tokens",
+        nativeToScVal(BigInt(action.amountIn), { type: "i128" }),
+        nativeToScVal(BigInt(action.amountOutMin), { type: "i128" }),
+        xdr.ScVal.scvVec(action.path.map((p) => new Address(p).toScVal())),
+        new Address(action.sourceAddress).toScVal(),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
 
     case "cdp_lock_and_borrow":
       return new Contract(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp).call(

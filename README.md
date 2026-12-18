@@ -67,36 +67,46 @@ truss/
 
 ---
 
-## Quick Start
+## How to run
 
 ### Prerequisites
 - Node.js 20+ and `pnpm`
-- Rust toolchain with `wasm32v1-none` target (`rustup target add wasm32v1-none`)
-- Stellar CLI v30+ (`stellar --version`)
+- Freighter browser wallet switched to **Stellar Testnet** (for signing interactive transactions)
+- Optional (for compiling or testing Rust contracts): Rust toolchain with `wasm32v1-none` target (`rustup target add wasm32v1-none`) and Stellar CLI v30+
 
-### Install, Test, and Build
+### 1. Install and Start the Web Application
+No private keys or paid API keys are required to run the app. All defaults target public Stellar Testnet endpoints (see `.env.example`).
+
 ```bash
 pnpm install
 cp .env.example .env
-
-# Run linting, network guards, TypeScript tests, and Soroban contract tests
-pnpm check:all
-
-# Compile optimized Soroban WASMs
-pnpm build:contracts
-
-# Verify Stellar Testnet dependencies, contract TTLs, security invariants, and API E2E
-pnpm verify:testnet-deps
-pnpm verify:ttls
-pnpm test:security
-pnpm test:api-e2e
-```
-
-### Run Services
-```bash
-pnpm dev:backend
+pnpm --filter @truss/schemas --filter @truss/stellar build
 pnpm dev:web
 ```
+
+Then open:
+- Landing Page: `http://localhost:3000`
+- Interactive App: `http://localhost:3000/app`
+
+### 2. Optional: Start the Backend Indexer & API
+```bash
+pnpm dev:backend
+```
+
+### 3. Verify Contracts, Tests, and Live Stellar Testnet State
+```bash
+# Run punctuation lint, fail-closed Testnet guards, TypeScript tests, and Rust Soroban unit tests
+pnpm check:all
+
+# Compile optimized Soroban WASMs (requires stellar-cli v30+)
+pnpm build:contracts
+
+# Verify live Stellar Testnet external dependencies and deployed contract TTLs
+pnpm verify:testnet-deps
+pnpm verify:ttls
+```
+
+See [AGENTS.md](AGENTS.md) for a concise agent and judge walkthrough, and [docs/deployments/testnet.json](docs/deployments/testnet.json) for verifiable Stellar Expert links to all deployed contracts and end-to-end transactions.
 
 ---
 

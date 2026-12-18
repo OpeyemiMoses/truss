@@ -196,11 +196,16 @@ export async function GET(
         healthFactor: debtRaw > 0n ? hfRaw.toFixed(2) : null,
         liquidatable: Boolean(item.cdpPosition?.liquidatable),
         collateralEligible: item.vault.isCollateralEligible,
-        positions: item.vault.positions.map((p) => ({
+        positions: item.vault.positions.map((p, index) => ({
+          index,
+          adapter: p.adapter,
+          venue: p.venue,
+          assetId: p.asset,
           protocol: p.protocolLabel,
           asset: p.assetLabel,
           weightPct: Math.round(p.targetBps / 100),
           deployed: stroopsToFixed(p.deployedAmount, 2),
+          deployedRaw: p.deployedAmount,
         })),
       };
     });
