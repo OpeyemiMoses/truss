@@ -39,7 +39,6 @@ import {
 } from "@truss/stellar";
 import { TrussLockup } from "@/components/brand/TrussLogo";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
-import { GitHubIcon } from "@/components/ui/GitHubIcon";
 
 type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
 
@@ -546,7 +545,7 @@ export function TrussDashboard() {
                   type="button"
                   data-active={active ? "true" : "false"}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`truss-blue-underline py-1 text-[13.5px] font-medium transition-colors ${
+                  className={`truss-underline py-1 text-[13.5px] font-medium transition-colors ${
                     active ? "text-[#090A0D] font-semibold" : "text-[#525560] hover:text-[#090A0D]"
                   }`}
                 >
@@ -557,18 +556,8 @@ export function TrussDashboard() {
             })}
           </nav>
 
-          {/* Right: GitHub Icon + Softly Squared Wallet Action */}
-          <div className="flex items-center justify-end gap-5 pointer-events-auto">
-            <a
-              href="https://github.com/OpeyemiMoses/truss"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="TRUSS GitHub"
-              className="truss-blue-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
-            >
-              <GitHubIcon size={18} />
-            </a>
-
+          {/* Right: Softly Squared Wallet Action */}
+          <div className="flex items-center justify-end pointer-events-auto">
             {walletAddress ? (
               <div className="flex items-center gap-3">
                 <button
@@ -584,7 +573,7 @@ export function TrussDashboard() {
                   type="button"
                   onClick={handleDisconnectWallet}
                   aria-label="Disconnect wallet"
-                  className="truss-blue-underline py-1 text-[#646875] hover:text-[#090A0D]"
+                  className="truss-underline py-1 text-[#646875] hover:text-[#090A0D]"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -619,7 +608,7 @@ export function TrussDashboard() {
                   type="button"
                   data-active={active ? "true" : "false"}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`truss-blue-underline py-1.5 text-[13px] font-medium shrink-0 ${
+                  className={`truss-underline py-1.5 text-[13px] font-medium shrink-0 ${
                     active ? "text-[#090A0D] font-semibold" : "text-[#525560]"
                   }`}
                 >
@@ -1147,7 +1136,7 @@ export function TrussDashboard() {
                       type="button"
                       data-active={borrowMode === "borrow" ? "true" : "false"}
                       onClick={() => setBorrowMode("borrow")}
-                      className={`truss-blue-underline pb-1 text-[14px] font-bold ${
+                      className={`truss-underline pb-1 text-[14px] font-bold ${
                         borrowMode === "borrow" ? "text-[#090A0D]" : "text-[#767A87]"
                       }`}
                     >
@@ -1158,7 +1147,7 @@ export function TrussDashboard() {
                       type="button"
                       data-active={borrowMode === "repay" ? "true" : "false"}
                       onClick={() => setBorrowMode("repay")}
-                      className={`truss-blue-underline pb-1 text-[14px] font-bold ${
+                      className={`truss-underline pb-1 text-[14px] font-bold ${
                         borrowMode === "repay" ? "text-[#090A0D]" : "text-[#767A87]"
                       }`}
                     >
@@ -1286,7 +1275,7 @@ export function TrussDashboard() {
                       setSwapOutKey(swapInKey);
                     }}
                     aria-label="Flip swap direction"
-                    className="h-9 w-9 rounded-[10px] border border-black/[0.12] bg-white flex items-center justify-center text-[#090A0D] hover:border-[#2563EB] transition-colors"
+                    className="h-9 w-9 rounded-[10px] border border-black/[0.12] bg-white flex items-center justify-center text-[#090A0D] hover:border-[#090A0D] transition-colors"
                   >
                     <ArrowDownUp className="w-4 h-4" />
                   </button>
@@ -1432,7 +1421,7 @@ export function TrussDashboard() {
                           href={item.explorerUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="truss-blue-underline text-[12.5px] font-medium text-[#090A0D]"
+                          className="truss-underline text-[12.5px] font-medium text-[#090A0D]"
                         >
                           <span>Receipt</span>
                           <ArrowUpRight className="w-3.5 h-3.5" />

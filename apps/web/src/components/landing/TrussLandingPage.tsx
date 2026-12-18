@@ -206,7 +206,7 @@ export function TrussLandingPage() {
             </button>
           </div>
 
-          {/* Center: Clean Section-Jump Navigation (Left-to-Right Blue Underline on Hover) */}
+          {/* Center: Clean Section-Jump Navigation (Left-to-Right Underline on Hover) */}
           <nav
             aria-label="Landing sections"
             className="hidden md:flex items-center justify-center gap-8 pointer-events-auto"
@@ -217,7 +217,7 @@ export function TrussLandingPage() {
                 type="button"
                 data-active={activeSection === item.id ? "true" : "false"}
                 onClick={() => scrollToSection(item.id)}
-                className={`truss-blue-underline text-[13.5px] font-medium py-1 transition-colors ${
+                className={`truss-underline text-[13.5px] font-medium py-1 transition-colors ${
                   navTheme.dark
                     ? "text-white/80 hover:text-white"
                     : "text-[#4A4E59] hover:text-[#090A0D]"
@@ -228,22 +228,8 @@ export function TrussLandingPage() {
             ))}
           </nav>
 
-          {/* Right: GitHub Icon + Softly Squared Launch App Button */}
-          <div className="flex items-center justify-end gap-5 pointer-events-auto">
-            <a
-              href="https://github.com/OpeyemiMoses/truss"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="TRUSS on GitHub"
-              className={`truss-blue-underline py-1 transition-colors ${
-                navTheme.dark
-                  ? "text-white/80 hover:text-white"
-                  : "text-[#4A4E59] hover:text-[#090A0D]"
-              }`}
-            >
-              <GitHubIcon size={18} />
-            </a>
-
+          {/* Right: Softly Squared Launch App Button */}
+          <div className="flex items-center justify-end pointer-events-auto">
             <Link
               href="/app"
               className={`truss-btn-primary inline-flex items-center gap-2 px-4 py-2 text-[13px] font-semibold ${
@@ -1353,7 +1339,7 @@ export function TrussLandingPage() {
                     target="_blank"
                     rel="noreferrer"
                     aria-label="TRUSS GitHub"
-                    className="truss-blue-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
+                    className="truss-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
                   >
                     <GitHubIcon size={18} />
                   </a>
@@ -1362,7 +1348,7 @@ export function TrussLandingPage() {
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Stellar Explorer"
-                    className="truss-blue-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
+                    className="truss-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
                   >
                     <Globe className="w-[18px] h-[18px]" />
                   </a>
@@ -1374,17 +1360,17 @@ export function TrussLandingPage() {
                 <div className="text-[12.5px] font-bold text-[#090A0D]">Product</div>
                 <ul className="space-y-2.5 text-[13px] text-[#646875]">
                   <li>
-                    <Link href="/app" className="truss-blue-underline hover:text-[#090A0D]">
+                    <Link href="/app" className="truss-underline hover:text-[#090A0D]">
                       Strategy Vaults
                     </Link>
                   </li>
                   <li>
-                    <Link href="/app" className="truss-blue-underline hover:text-[#090A0D]">
+                    <Link href="/app" className="truss-underline hover:text-[#090A0D]">
                       Borrow TRSS
                     </Link>
                   </li>
                   <li>
-                    <Link href="/app" className="truss-blue-underline hover:text-[#090A0D]">
+                    <Link href="/app" className="truss-underline hover:text-[#090A0D]">
                       Swap Markets
                     </Link>
                   </li>
@@ -1392,7 +1378,7 @@ export function TrussLandingPage() {
                     <button
                       type="button"
                       onClick={() => scrollToSection("security")}
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Built-In Safeguards
                     </button>
@@ -1409,7 +1395,7 @@ export function TrussLandingPage() {
                       href="https://github.com/OpeyemiMoses/truss"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       GitHub Repository
                     </a>
@@ -1419,7 +1405,7 @@ export function TrussLandingPage() {
                       href="https://github.com/OpeyemiMoses/truss/blob/main/docs/security/THREAT_MODEL.md"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Security Model
                     </a>
@@ -1429,7 +1415,7 @@ export function TrussLandingPage() {
                       href="https://github.com/OpeyemiMoses/truss/blob/main/docs/decisions/ARCHITECTURE_DECISIONS.md"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Architecture Notes
                     </a>
@@ -1439,7 +1425,7 @@ export function TrussLandingPage() {
                       href="https://github.com/OpeyemiMoses/truss/blob/main/docs/integrations/TESTNET_INTEGRATIONS.md"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Protocol Integrations
                     </a>
@@ -1456,7 +1442,7 @@ export function TrussLandingPage() {
                       href="https://stellar.org"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Stellar Network
                     </a>
@@ -1466,7 +1452,7 @@ export function TrussLandingPage() {
                       href="https://www.freighter.app/"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Freighter Wallet
                     </a>
@@ -1476,7 +1462,7 @@ export function TrussLandingPage() {
                       href="https://stellar.expert/explorer/testnet"
                       target="_blank"
                       rel="noreferrer"
-                      className="truss-blue-underline hover:text-[#090A0D]"
+                      className="truss-underline hover:text-[#090A0D]"
                     >
                       Testnet Explorer
                     </a>

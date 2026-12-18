@@ -11,7 +11,6 @@
   --truss-mist-alt: #eef0f5;
   --truss-obsidian: #0a0b0e;
   --truss-obsidian-elevated: #14161c;
-  --truss-accent-blue: #2563eb;
   --truss-border-light: rgba(9, 10, 13, 0.08);
   --truss-border-dark: rgba(255, 255, 255, 0.12);
 }
@@ -44,8 +43,8 @@ body {
   );
 }
 
-/* Left-to-right animated blue underline for nav links and secondary actions (no background fill on hover) */
-.truss-blue-underline {
+/* Left-to-right animated underline for nav links and secondary actions (no background fill on hover) */
+.truss-underline {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -53,22 +52,22 @@ body {
   background: transparent;
 }
 
-.truss-blue-underline::after {
+.truss-underline::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   bottom: -4px;
   height: 2px;
-  background-color: #2563eb;
+  background-color: currentColor;
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.truss-blue-underline:hover::after,
-.truss-blue-underline:focus-visible::after,
-.truss-blue-underline[data-active="true"]::after {
+.truss-underline:hover::after,
+.truss-underline:focus-visible::after,
+.truss-underline[data-active="true"]::after {
   transform: scaleX(1);
 }
 
@@ -88,7 +87,7 @@ body {
   transform: translateY(0px);
 }
 
-/* Secondary button: softly squared, transparent on hover with left-to-right blue underline */
+/* Secondary button: softly squared, transparent on hover with left-to-right black underline */
 .truss-btn-secondary {
   position: relative;
   display: inline-flex;
@@ -107,7 +106,7 @@ body {
   right: 0;
   bottom: 0;
   height: 2px;
-  background-color: #2563eb;
+  background-color: currentColor;
   transform: scaleX(0);
   transform-origin: left center;
   transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
