@@ -467,6 +467,135 @@ export async function fetchLiveTrssProtocolSnapshot(
   };
 }
 
+export interface WalletVaultSummary {
+  vault: LiveDeployedVaultSnapshot;
+  ownerUnlockedShares: string;
+  cdpPosition: {
+    lockedShares: string;
+    collateralValueTrss: string;
+    borrowCapacityTrss: string;
+    principalDebt: string;
+    accruedInterest: string;
+    totalDebt: string;
+    healthFactor1e7: string;
+    liquidatable: boolean;
+  } | null;
+}
+
+export interface LiveWalletPortfolio {
+  ownerAddress: string;
+  network: "TESTNET";
+  balances: {
+    xlm: string;
+    blendUsdc: string;
+    circleUsdc: string;
+    trss: string;
+  };
+  strategyCount: number;
+  totalPortfolioNavUsd1e14: string;
+  totalPortfolioNavUsdFormatted: string;
+  totalTrssDebt: string;
+  vaults: WalletVaultSummary[];
+  fetchedAt: string;
+}
+
+export async function fetchWalletPortfolio(
+  ownerAddress: string,
+  rpcUrl: string = DEFAULT_TESTNET_RPC_URL
+): Promise<LiveWalletPortfolio> {
+  await assertTestnetRpc(rpcUrl);
+  const server = new Server(rpcUrl);
+  const ownerScVal = new Address(ownerAddress).toScVal();
+
+  const safeBalance = async (tokenContractId: string): Promise<bigint> => {
+    try {
+      const b = await simulateRead<bigint>(server, tokenContractId, "balance", [ownerScVal]);
+      return BigInt(b);
+    } catch {
+      return 0n;
+    }
+  };
+
+  const [xlmBal, blendUsdcBal, circleUsdcBal, trssBal, ownerVaultIds] = await Promise.all([
+    safeBalance(VERIFIED_TESTNET_TOKENS.XLM.contractId),
+    safeBalance(VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId),
+    safeBalance(VERIFIED_TESTNET_TOKENS.CIRCLE_USDC.contractId),
+    safeBalance(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken),
+    simulateRead<string[]>(
+      server,
+      DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussFactory,
+      "get_owner_vaults",
+      [ownerScVal]
+    ).catch(() => []),
+  ]);
+
+  const vaults: WalletVaultSummary[] = await Promise.all(
+    ownerVaultIds.map(async (vid): Promise<WalletVaultSummary> => {
+      const vaultId = String(vid);
+      const [vaultSnap, unlockedShares, rawHealth] = await Promise.all([
+        fetchLiveDeployedVaultSnapshot(rpcUrl, vaultId),
+        safeBalance(vaultId),
+        simulateRead<{
+          locked_shares: bigint;
+          collateral_value_trss: bigint;
+          borrow_capacity_trss: bigint;
+          principal_debt: bigint;
+          accrued_interest: bigint;
+          total_debt: bigint;
+          health_factor_1e7: bigint;
+          liquidatable: boolean;
+        }>(server, DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp, "position_health", [
+          ownerScVal,
+          new Address(vaultId).toScVal(),
+        ]).catch(() => null),
+      ]);
+
+      return {
+        vault: vaultSnap,
+        ownerUnlockedShares: unlockedShares.toString(),
+        cdpPosition: rawHealth
+          ? {
+              lockedShares: BigInt(rawHealth.locked_shares).toString(),
+              collateralValueTrss: BigInt(rawHealth.collateral_value_trss).toString(),
+              borrowCapacityTrss: BigInt(rawHealth.borrow_capacity_trss).toString(),
+              principalDebt: BigInt(rawHealth.principal_debt).toString(),
+              accruedInterest: BigInt(rawHealth.accrued_interest).toString(),
+              totalDebt: BigInt(rawHealth.total_debt).toString(),
+              healthFactor1e7: BigInt(rawHealth.health_factor_1e7).toString(),
+              liquidatable: Boolean(rawHealth.liquidatable),
+            }
+          : null,
+      };
+    })
+  );
+
+  let totalNav = 0n;
+  let totalDebt = 0n;
+  for (const v of vaults) {
+    totalNav += BigInt(v.vault.navUsd1e14);
+    if (v.cdpPosition) {
+      totalDebt += BigInt(v.cdpPosition.totalDebt);
+    }
+  }
+
+  return {
+    ownerAddress,
+    network: "TESTNET",
+    balances: {
+      xlm: xlmBal.toString(),
+      blendUsdc: blendUsdcBal.toString(),
+      circleUsdc: circleUsdcBal.toString(),
+      trss: trssBal.toString(),
+    },
+    strategyCount: vaults.length,
+    totalPortfolioNavUsd1e14: totalNav.toString(),
+    totalPortfolioNavUsdFormatted: formatScaled(totalNav, 14, 6),
+    totalTrssDebt: totalDebt.toString(),
+    vaults,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
 export async function fetchLiveTestnetOverview(
   rpcUrl: string = DEFAULT_TESTNET_RPC_URL
 ): Promise<LiveTestnetOverview> {
