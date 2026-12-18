@@ -13,7 +13,6 @@ import {
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   TrendingUp,
   Wallet,
   Zap,
@@ -258,9 +257,8 @@ export function TrussLandingPage() {
           className="bg-gradient-to-b from-[#F4F5F9] via-[#F1F3F8] to-[#EAECEF] pt-[128px] sm:pt-[148px] pb-0"
         >
           <div className="max-w-4xl mx-auto px-6 sm:px-8 text-center">
-            <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5">
-              <Sparkles className="w-3.5 h-3.5 text-[#090A0D]" />
-              <span>Stellar Yield &amp; Liquidity</span>
+            <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5">
+              Stellar Yield &amp; Liquidity
             </div>
 
             <h1 className="text-[46px] sm:text-[66px] md:text-[76px] font-extrabold tracking-[-0.04em] leading-[1.02] text-[#090A0D]">
@@ -1221,9 +1219,8 @@ export function TrussLandingPage() {
           <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 space-y-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
-                  <Sparkles className="w-3.5 h-3.5 text-[#090A0D]" />
-                  <span>Live App Companion</span>
+                <div className="text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
+                  Live App Companion
                 </div>
                 <h2 className="text-[34px] sm:text-[42px] font-extrabold tracking-[-0.03em] text-[#090A0D]">
                   A reaction for every state.
