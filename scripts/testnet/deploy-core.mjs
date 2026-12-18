@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * TRUSS Phase 2 Live Stellar Testnet Deployment & End-to-End Verification Script.
- * Fail-closed: strictly locked to Stellar Testnet. Zero mocks.
+ * TRUSS Core Stellar Testnet Deployment and End-to-End Verification Script.
+ * Fail-closed: strictly locked to Stellar Testnet.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -171,7 +171,7 @@ async function main() {
   const adminAddr = deployer.publicKey();
   await ensureFriendbotFunded(adminAddr);
 
-  console.log("\n=== 1. Uploading Phase 2 Soroban WASMs to Stellar Testnet ===");
+  console.log("\n=== 1. Uploading Core Soroban WASMs to Stellar Testnet ===");
   const coreWasm = await uploadWasm(deployer, "truss_core.wasm");
   const factoryWasm = await uploadWasm(deployer, "truss_factory.wasm");
   const vaultWasm = await uploadWasm(deployer, "truss_strategy_vault.wasm");
@@ -456,6 +456,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Phase 2 Testnet deployment failed:", err);
+  console.error("Core Testnet deployment failed:", err);
   process.exit(1);
 });

@@ -718,7 +718,7 @@ impl TrussStrategyVaultContract {
         Ok(final_out)
     }
 
-    // --- Phase 3: Multi-Venue Allocation, Unwind & Soroswap Swaps ---
+    // --- Multi-Venue Allocation, Unwind & Soroswap Swaps ---
 
     /// Deploys `amount` of idle asset from this vault into a specific allowlisted allocation slot.
     pub fn deploy_to_venue(

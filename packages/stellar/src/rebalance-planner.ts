@@ -6,7 +6,7 @@ import {
   VERIFIED_TESTNET_TOKENS,
 } from "./constants.js";
 import { assertTestnetRpc } from "./guard.js";
-import { fetchLiveDeployedVaultSnapshot, fetchLiveReflectorPrices } from "./live-reader.js";
+import { fetchLiveDeployedVaultSnapshot, fetchLiveReflectorPrices } from "./rpc-reader.js";
 
 export interface RebalanceLeg {
   allocIndex: number;

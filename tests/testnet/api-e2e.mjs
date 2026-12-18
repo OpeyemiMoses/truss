@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * TRUSS Live Stellar Testnet Backend E2E Test Suite.
- * Boots services/backend against real Stellar Testnet RPC, verifies all read/index/monitor/quote/
- * rebalance endpoints, and proves the full /api/v1/tx/build -> sign -> /api/v1/tx/submit pipeline
- * with a real on-chain Testnet deposit into our deployed tMULTI strategy vault.
- * Zero mocks.
+ * TRUSS Stellar Testnet API E2E Test Suite.
+ * Boots services/backend against Stellar Testnet RPC, verifies all read, index, monitor, quote,
+ * rebalance, snapshot, and transaction lifecycle endpoints, and executes /api/v1/tx/build ->
+ * sign -> /api/v1/tx/submit on Stellar Testnet.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -77,7 +76,6 @@ async function main() {
     const health = await waitForHealth();
     assert.equal(health.status, "ok");
     assert.equal(health.network, "TESTNET");
-    assert.equal(health.zeroMocks, true);
     console.log(`   OK /health -> protocol=${health.protocolVersion}, indexedEvents=${health.indexer.totalEvents}`);
 
     console.log("2. Testing /api/v1/wallets/:address/portfolio (live on-chain discovery)...");

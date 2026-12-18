@@ -32,25 +32,25 @@
     "defindex_adapter": "https://stellar.expert/explorer/testnet/contract/CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54",
     "soroswap_adapter": "https://stellar.expert/explorer/testnet/contract/CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH",
     "multi_venue_strategy_vault": "https://stellar.expert/explorer/testnet/contract/CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
-    "phase3SwapTx": "https://stellar.expert/explorer/testnet/tx/270a4f35145519eaadfd208e877201193e92e47c3cb8004a19186ad5262f2c17",
-    "phase3AllocUsdcTx": "https://stellar.expert/explorer/testnet/tx/53e2572fdc20958f655ca18a9d3d01df0ca18a4171225c2fa198d51a6f041ac7",
-    "phase3AllocXlmTx": "https://stellar.expert/explorer/testnet/tx/68200b9606c535a544b4a3f22338d48f73489f2fbcbe047a7378609fc0002f76",
-    "phase3AutoUnwindRedeemTx": "https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b",
+    "swapTx": "https://stellar.expert/explorer/testnet/tx/270a4f35145519eaadfd208e877201193e92e47c3cb8004a19186ad5262f2c17",
+    "allocUsdcTx": "https://stellar.expert/explorer/testnet/tx/53e2572fdc20958f655ca18a9d3d01df0ca18a4171225c2fa198d51a6f041ac7",
+    "allocXlmTx": "https://stellar.expert/explorer/testnet/tx/68200b9606c535a544b4a3f22338d48f73489f2fbcbe047a7378609fc0002f76",
+    "autoUnwindRedeemTx": "https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b",
     "trss_token": "https://stellar.expert/explorer/testnet/contract/CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL",
     "trss_cdp": "https://stellar.expert/explorer/testnet/contract/CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347",
-    "phase4LockBorrowTx": "https://stellar.expert/explorer/testnet/tx/c5676f30a894f4a9cefda3ebad63a035f5b06f1c5ce0dc3a4de4babf634612f8",
-    "phase4TransferTrssTx": "https://stellar.expert/explorer/testnet/tx/8aa0aa2f3c2db7cec84f914b728b1c2db68d2ce07210f4abc7fd7b99aa725fe6",
-    "phase4RepayReleaseTx": "https://stellar.expert/explorer/testnet/tx/d6dd7272bfd5996044b8b2f28710b7780d015e099e099386f97dd1df672b2c8e",
-    "phase4FundReserveTx": "https://stellar.expert/explorer/testnet/tx/ac1b3cc64e41373edab4198fd89ca5be4f5ebc1d8b6844ef2e9fa514c166655e",
-    "phase4RedeemReserveTx": "https://stellar.expert/explorer/testnet/tx/73a873119712765c9b464928ac1772dd30b709d17674084da98a3bf55dff183e",
-    "phase4LiquidationTx": "https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276",
+    "lockBorrowTx": "https://stellar.expert/explorer/testnet/tx/c5676f30a894f4a9cefda3ebad63a035f5b06f1c5ce0dc3a4de4babf634612f8",
+    "transferTrssTx": "https://stellar.expert/explorer/testnet/tx/8aa0aa2f3c2db7cec84f914b728b1c2db68d2ce07210f4abc7fd7b99aa725fe6",
+    "repayReleaseTx": "https://stellar.expert/explorer/testnet/tx/d6dd7272bfd5996044b8b2f28710b7780d015e099e099386f97dd1df672b2c8e",
+    "fundReserveTx": "https://stellar.expert/explorer/testnet/tx/ac1b3cc64e41373edab4198fd89ca5be4f5ebc1d8b6844ef2e9fa514c166655e",
+    "redeemReserveTx": "https://stellar.expert/explorer/testnet/tx/73a873119712765c9b464928ac1772dd30b709d17674084da98a3bf55dff183e",
+    "liquidationTx": "https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276",
     "soroswap_trss_blend_usdc_pair": "https://stellar.expert/explorer/testnet/contract/CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
     "soroswap_trss_xlm_pair": "https://stellar.expert/explorer/testnet/contract/CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV",
-    "phase5AddUsdcLpTx": "https://stellar.expert/explorer/testnet/tx/258ff3740278828cdb68605741441a9078af0109e82e0127c1d2f5499b9e3144",
-    "phase5AddXlmLpTx": "https://stellar.expert/explorer/testnet/tx/1d8546b0ff70304b9548de13a86fb0173453d5990eb40b7633a4b2e22f841494",
-    "phase5FundUsdcReserveTx": "https://stellar.expert/explorer/testnet/tx/437291d0295ea428b888b0220fb0832b20614dba7c8e64bca4f420ec0b9efaec",
-    "phase5SellTrssTx": "https://stellar.expert/explorer/testnet/tx/a7081b6d6436ba8a9cd40c0de96d5dbc185a904bf01f0edab17967817b7ac3be",
-    "phase5BuyTrssTx": "https://stellar.expert/explorer/testnet/tx/183278dcee02a7b2e6376223a49ef5554d797755a5ef1f9a81cc8e488d8e86cb"
+    "addUsdcLpTx": "https://stellar.expert/explorer/testnet/tx/258ff3740278828cdb68605741441a9078af0109e82e0127c1d2f5499b9e3144",
+    "addXlmLpTx": "https://stellar.expert/explorer/testnet/tx/1d8546b0ff70304b9548de13a86fb0173453d5990eb40b7633a4b2e22f841494",
+    "fundUsdcReserveTx": "https://stellar.expert/explorer/testnet/tx/437291d0295ea428b888b0220fb0832b20614dba7c8e64bca4f420ec0b9efaec",
+    "sellTrssTx": "https://stellar.expert/explorer/testnet/tx/a7081b6d6436ba8a9cd40c0de96d5dbc185a904bf01f0edab17967817b7ac3be",
+    "buyTrssTx": "https://stellar.expert/explorer/testnet/tx/183278dcee02a7b2e6376223a49ef5554d797755a5ef1f9a81cc8e488d8e86cb"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
@@ -64,7 +64,7 @@
     "postRedeemNavUsd1e14": "607036941178319"
   },
   "updatedAt": "2026-12-17T23:54:00.964Z",
-  "phase3LiveVerification": {
+  "adapterVerification": {
     "multiVaultId": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
     "depositedXlmStroops": "1000000000",
     "mintedShares": "120317586",
@@ -122,7 +122,7 @@
       }
     ]
   },
-  "phase4LiveVerification": {
+  "cdpVerification": {
     "liquidatorAddress": "GD4J2PXH4TKJKBH4FXOHNWD2MIHPNDXW573BQV3DMRWOTPUQDBLPUKUZ",
     "cdpCollateralVault": "CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU",
     "liquidationDemoVault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L",
@@ -142,7 +142,7 @@
     "finalBadDebt": "0",
     "finalReserveXlm": "832848810"
   },
-  "phase5LiveLiquidity": {
+  "liquidityBootstrap": {
     "backingVaultId": "CCCJ455B5RTIC2VN5BFRPFD7ERQFXK6OHOPCA24GDANKFSCGHMDSEX45",
     "trssBlendUsdcPair": "CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
     "trssXlmPair": "CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV",

@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * TRUSS Phase 5 Live Stellar Testnet Liquidity Bootstrap & Secondary Market Proof.
- * Mints overcollateralized Testnet TRSS backed by live Blend TestnetV2 XLM collateral,
- * deploys and seeds real TRSS/BLEND_USDC and TRSS/XLM pools on Soroswap Testnet,
- * funds the on-chain BLEND_USDC stability reserve, and executes live TRSS DEX swaps.
- * Zero mocks.
+ * TRUSS Stellar Testnet Liquidity Seeding & Secondary Market Verification.
+ * Mints overcollateralized Testnet TRSS backed by Blend TestnetV2 XLM collateral,
+ * deploys and seeds TRSS/BLEND_USDC and TRSS/XLM pools on Soroswap Testnet,
+ * funds the on-chain BLEND_USDC stability reserve, and executes TRSS DEX swaps.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -399,15 +398,15 @@ async function main() {
   manifest.explorerLinks.soroswap_trss_blend_usdc_pair =
     buildTestnetExplorerContractUrl(trssUsdcPairId);
   manifest.explorerLinks.soroswap_trss_xlm_pair = buildTestnetExplorerContractUrl(trssXlmPairId);
-  manifest.explorerLinks.phase5AddUsdcLpTx = buildTestnetExplorerTxUrl(addUsdcLpRes.txHash);
-  manifest.explorerLinks.phase5AddXlmLpTx = buildTestnetExplorerTxUrl(addXlmLpRes.txHash);
-  manifest.explorerLinks.phase5FundUsdcReserveTx = buildTestnetExplorerTxUrl(
+  manifest.explorerLinks.addUsdcLpTx = buildTestnetExplorerTxUrl(addUsdcLpRes.txHash);
+  manifest.explorerLinks.addXlmLpTx = buildTestnetExplorerTxUrl(addXlmLpRes.txHash);
+  manifest.explorerLinks.fundUsdcReserveTx = buildTestnetExplorerTxUrl(
     reserveFundUsdcRes.txHash
   );
-  manifest.explorerLinks.phase5SellTrssTx = buildTestnetExplorerTxUrl(sellTrssRes.txHash);
-  manifest.explorerLinks.phase5BuyTrssTx = buildTestnetExplorerTxUrl(buyTrssRes.txHash);
+  manifest.explorerLinks.sellTrssTx = buildTestnetExplorerTxUrl(sellTrssRes.txHash);
+  manifest.explorerLinks.buyTrssTx = buildTestnetExplorerTxUrl(buyTrssRes.txHash);
 
-  manifest.phase5LiveLiquidity = {
+  manifest.liquidityBootstrap = {
     backingVaultId: lpVaultId,
     trssBlendUsdcPair: trssUsdcPairId,
     trssXlmPair: trssXlmPairId,
@@ -421,10 +420,10 @@ async function main() {
   };
 
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  console.log("\nPhase 5 live TRSS secondary liquidity saved to docs/deployments/testnet.json");
+  console.log("\nTRSS secondary liquidity state saved to docs/deployments/testnet.json");
 }
 
 main().catch((err) => {
-  console.error("Phase 5 liquidity bootstrap failed:", err);
+  console.error("Liquidity seeding failed:", err);
   process.exit(1);
 });

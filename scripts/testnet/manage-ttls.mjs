@@ -2,8 +2,8 @@
 /**
  * TRUSS Soroban Contract TTL Health Monitor & Active Extender (Stellar Testnet Only).
  * Usage:
- *   node scripts/testnet/extend-ttls.mjs          # Read-only TTL audit
- *   node scripts/testnet/extend-ttls.mjs --extend # Actively extends any contract below 200,000 ledgers
+ *   node scripts/testnet/manage-ttls.mjs          # Read-only TTL audit
+ *   node scripts/testnet/manage-ttls.mjs --extend # Actively extends any contract below 200,000 ledgers
  */
 import fs from "node:fs";
 import path from "node:path";

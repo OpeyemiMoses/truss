@@ -7,8 +7,8 @@ import {
 import type { TrussStorage } from "./storage.js";
 
 /**
- * Captures genuine live Stellar Testnet ledger snapshots of vault NAV, share price,
- * and Reflector SEP-40 prices. Never backfills or fabricates historical series.
+ * Captures Stellar Testnet ledger snapshots of vault NAV, share price,
+ * and Reflector SEP-40 prices directly from Soroban RPC.
  */
 export class LiveSnapshotWorker {
   private readonly rpcUrl: string;

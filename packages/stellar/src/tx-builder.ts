@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import {
   Address,
   Contract,
@@ -135,7 +134,9 @@ function serializeBigInts(val: unknown): unknown {
 function buildOperationForAction(action: TrussTxAction): xdr.Operation {
   switch (action.type) {
     case "create_strategy_vault": {
-      const salt = crypto.randomBytes(32);
+      const saltBytes = new Uint8Array(32);
+      globalThis.crypto.getRandomValues(saltBytes);
+      const salt = Buffer.from(saltBytes);
       const allocVec = xdr.ScVal.scvVec(
         action.allocations.map((a) =>
           xdr.ScVal.scvMap([

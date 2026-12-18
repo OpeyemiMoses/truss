@@ -3,7 +3,7 @@
 **Verification date:** 2026-12-17  
 **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)  
 **RPC probed:** `https://soroban-testnet.stellar.org` (Protocol v30, healthy at ledger `6304599`)  
-**Policy:** **ZERO MOCKS.** Only protocols with live, RPC-verified Stellar Testnet contracts are approved for integration.
+**Policy:** Only protocols with verified Stellar Testnet contract deployments are approved for integration.
 
 ---
 
@@ -30,8 +30,8 @@
 | **DeFindex** | Yield Vaults | **LIVE** | **YES (Secondary Yield Venue)** | Factory: `CDSCWE4GLNBYYTES2OCYDFQA2LLY4RBIAX6ZI32VSUXD7GO6HRPO4A32`<br>USDC Vault: `CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN`<br>XLM Vault: `CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6`<br>USDC Blend Strategy: `CALLOM5I7XLQPPOPQMYAHUWW4N7O3JKT42KQ4ASEEVBXDJQNJOALFSUY`<br>XLM Blend Strategy: `CDVLOSPJPQOTB6ZCWO5VSGTOLGMKTXSFWYTUP572GTPNOWX4F76X3HPM` | Uses exact same `BLEND_USDC` and `NATIVE_XLM_SAC` as Blend. Call Soroban contracts **directly** (DeFindex REST API now requires an API key). Note: existing PaltaLabs Testnet vaults currently hold idle balances (`invested_amount = 0`); calling `deposit(..., invest=true)` or deploying a TRUSS-created vault via `DEFINDEX_FACTORY` invests funds into Blend on-chain. |
 | **Soroswap** | Swaps & TRSS LP | **LIVE & LIQUID** | **YES (Primary Swap & Liquidity Venue)** | Factory: `CDP3HMUH6SMS3S7NPGNDJLULCOXXEPSHY4JKUKMBNQMATHDHWXRRJTBY`<br>Router: `CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD` | 1,050 live pairs. Verified live pools:<br>• `XLM / BLEND_USDC`: `CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V` (15,836.73 USDC / 64,242.47 XLM)<br>• `XLM / CIRCLE_USDC`: `CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS` (986,408.48 USDC / 1,673,991.38 XLM)<br>• `CIRCLE_USDC / BLEND_USDC`: `CB5RQPROXU5NSELOVMTJADHRJZ6QPNBUBPEAVA4CCJJ4O2WBSMQD2IBX` (577.93 Blend USDC / 1,737.69 Circle USDC - skewed ratio; route via XLM when cheaper).<br>No pairs exist yet for `BLEND_WETH` or `BLEND_WBTC`; TRUSS bootstrap will also deploy real permissionless `TRSS / BLEND_USDC` and `TRSS / XLM` pairs here. |
 | **Reflector** | Price Oracle (SEP-40) | **LIVE & FRESH** | **YES (Primary On-Chain Oracle)** | CEX/DEX (USD base): `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`<br>SDEX: `CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP`<br>Fiat: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W` | `REFLECTOR_CEX_DEX` has 14 decimals, USD base (`Other("USD")`), 300s (5-min) resolution, and 16 live feeds including `XLM` (`$0.1210`), `USDC` (`$1.0000`), `BTC` (`$45,600`), `ETH` (`$1,474`), `USDT`, `EURC`. Verified fresh timestamps (updated within 60s of probe). Vault shares are valued by composing external vault share conversion (`convert_to_assets` / Blend `b_rate`) × Reflector base-asset price. |
-| **Templar** | Curated Vaults | **NOT VERIFIED PUBLICLY ON TESTNET** | **NO (Deferred)** | None verified | Requires self-deploying a curator vault stack via `tmplr-soroban-vault`. Excluded until a live public Testnet vault is verified; **never mock**. |
-| **Upshift** | Tokenized Vaults | **NOT VERIFIED PUBLICLY ON TESTNET** | **NO (Deferred)** | None verified | Public vaults (`earnUSDC`, `earnXLM`) target Mainnet. Excluded unless verified on Testnet; **never mock**. |
+| **Templar** | Curated Vaults | **NOT VERIFIED PUBLICLY ON TESTNET** | **NO (Deferred)** | None verified | Requires self-deploying a curator vault stack via `tmplr-soroban-vault`. Deferred until a public Testnet vault is verified. |
+| **Upshift** | Tokenized Vaults | **NOT VERIFIED PUBLICLY ON TESTNET** | **NO (Deferred)** | None verified | Public vaults (`earnUSDC`, `earnXLM`) target Mainnet. Deferred until a public Testnet vault is verified. |
 
 ---
 
@@ -48,4 +48,4 @@
 
 ## 4. Testnet Reset Policy
 
-Stellar Testnet resets periodically (roughly quarterly). All contract IDs above must be re-verified via the repo's Testnet probe script (`scripts/checks/verify-testnet.mjs`) after any reset, and `TRUSS` deployment scripts must pull fresh manifest addresses from official upstream repos (`blend-capital/blend-utils`, `soroswap/core`, `paltalabs/defindex`, Reflector docs) rather than assuming stale IDs remain valid forever.
+Stellar Testnet resets periodically (roughly quarterly). All contract IDs above must be re-verified via `scripts/checks/verify-testnet-deps.mjs` after any reset, and TRUSS deployment scripts must pull fresh manifest addresses from official upstream repos (`blend-capital/blend-utils`, `soroswap/core`, `paltalabs/defindex`, Reflector docs) rather than assuming stale IDs remain valid forever.

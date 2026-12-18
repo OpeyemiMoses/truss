@@ -21,6 +21,7 @@ test_snapshots/
 
 # Logs & OS
 *.log
+*.tsbuildinfo
 .DS_Store
 .turbo/
 coverage/

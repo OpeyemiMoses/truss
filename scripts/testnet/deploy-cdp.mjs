@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * TRUSS Phase 4 Live Stellar Testnet Deployment & Full CDP E2E Verification.
- * Deploys live trss_token & trss_cdp, wires truss_factory, and proves:
- *  - Factory-verified collateral lock & TRSS minting against live Reflector prices
+ * TRUSS TRSS Token & CDP Deployment and Verification on Stellar Testnet.
+ * Deploys trss_token & trss_cdp, wires truss_factory, and verifies:
+ *  - Factory-verified collateral lock & TRSS minting against Reflector prices
  *  - On-chain CollateralLocked mutation guard while debt is open
- *  - Real TRSS SEP-41 transfer between two distinct Testnet wallets
+ *  - TRSS SEP-41 transfer between two distinct Testnet wallets
  *  - Atomic TRSS repayment, burn, and collateral release
- *  - Real Testnet XLM stability reserve funding and on-chain TRSS redemption
- *  - Real permissionless liquidation by a separate Testnet wallet (zero mocked prices)
+ *  - Testnet XLM stability reserve funding and on-chain TRSS redemption
+ *  - Permissionless liquidation by a separate Testnet wallet
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -405,7 +405,7 @@ async function main() {
     `  Redeemed 2.00 TRSS from live stability reserve -> ${(Number(redeemedReserveXlm) / 1e7).toFixed(7)} real Testnet XLM`
   );
 
-  console.log("\n=== 7. Proving 100% Real Permissionless Liquidation on Testnet (Zero Mocked Prices) ===");
+  console.log("\n=== 7. Verifying Permissionless Liquidation on Stellar Testnet ===");
   // Register Risk Class 2 with initial 65% max LTV / 70% liq threshold
   await submitOp(
     deployer,
@@ -549,14 +549,14 @@ async function main() {
 
   manifest.explorerLinks.trss_token = buildTestnetExplorerContractUrl(trssTokenDep.contractId);
   manifest.explorerLinks.trss_cdp = buildTestnetExplorerContractUrl(trssCdpDep.contractId);
-  manifest.explorerLinks.phase4LockBorrowTx = buildTestnetExplorerTxUrl(lockBorrowRes.txHash);
-  manifest.explorerLinks.phase4TransferTrssTx = buildTestnetExplorerTxUrl(transferRes.txHash);
-  manifest.explorerLinks.phase4RepayReleaseTx = buildTestnetExplorerTxUrl(repayReleaseRes.txHash);
-  manifest.explorerLinks.phase4FundReserveTx = buildTestnetExplorerTxUrl(fundRes.txHash);
-  manifest.explorerLinks.phase4RedeemReserveTx = buildTestnetExplorerTxUrl(redeemReserveRes.txHash);
-  manifest.explorerLinks.phase4LiquidationTx = buildTestnetExplorerTxUrl(liquidateRes.txHash);
+  manifest.explorerLinks.lockBorrowTx = buildTestnetExplorerTxUrl(lockBorrowRes.txHash);
+  manifest.explorerLinks.transferTrssTx = buildTestnetExplorerTxUrl(transferRes.txHash);
+  manifest.explorerLinks.repayReleaseTx = buildTestnetExplorerTxUrl(repayReleaseRes.txHash);
+  manifest.explorerLinks.fundReserveTx = buildTestnetExplorerTxUrl(fundRes.txHash);
+  manifest.explorerLinks.redeemReserveTx = buildTestnetExplorerTxUrl(redeemReserveRes.txHash);
+  manifest.explorerLinks.liquidationTx = buildTestnetExplorerTxUrl(liquidateRes.txHash);
 
-  manifest.phase4LiveVerification = {
+  manifest.cdpVerification = {
     liquidatorAddress: liqAddr,
     cdpCollateralVault: cdpVaultId,
     liquidationDemoVault: liqVaultId,
@@ -578,10 +578,10 @@ async function main() {
   };
 
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
-  console.log("\nPhase 4 live verification saved to docs/deployments/testnet.json");
+  console.log("\nCDP verification saved to docs/deployments/testnet.json");
 }
 
 main().catch((err) => {
-  console.error("Phase 4 live Testnet deployment failed:", err);
+  console.error("CDP Testnet deployment failed:", err);
   process.exit(1);
 });

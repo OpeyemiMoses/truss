@@ -1,8 +1,8 @@
 {
-  "name": "truss-monorepo",
+  "name": "truss",
   "version": "0.1.0",
   "private": true,
-  "description": "TRUSS: Stellar-native personal yield strategy vaults and TRSS collateral-backed liquidity protocol (Stellar Testnet only)",
+  "description": "Stellar-native personal yield strategy vaults and TRSS collateral-backed liquidity protocol on Soroban",
   "scripts": {
     "dev:web": "pnpm --filter @truss/web dev",
     "dev:backend": "pnpm --filter @truss/backend dev",
@@ -11,14 +11,14 @@
     "test:ts": "pnpm -r test",
     "test:contracts": "cargo test --manifest-path contracts/Cargo.toml",
     "build:contracts": "stellar contract build --manifest-path contracts/Cargo.toml",
-    "check:testnet": "node scripts/checks/verify-testnet.mjs",
-    "check:ttls": "node scripts/testnet/extend-ttls.mjs",
-    "extend:ttls": "node scripts/testnet/extend-ttls.mjs --extend",
-    "test:backend-e2e": "node tests/testnet/backend-e2e.mjs",
-    "test:security-live": "node tests/testnet/security-adversarial.mjs",
-    "check:network-guard": "node scripts/checks/network-guard-check.mjs",
-    "check:no-em-dash": "node scripts/checks/no-em-dash.mjs",
-    "check:all": "pnpm check:no-em-dash && pnpm check:network-guard && pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm typecheck && pnpm test:ts && pnpm test:contracts"
+    "verify:testnet-deps": "node scripts/checks/verify-testnet-deps.mjs",
+    "verify:ttls": "node scripts/testnet/manage-ttls.mjs",
+    "extend:ttls": "node scripts/testnet/manage-ttls.mjs --extend",
+    "verify:guards": "node scripts/checks/verify-network-guards.mjs",
+    "lint:punctuation": "node scripts/checks/lint-punctuation.mjs",
+    "test:api-e2e": "node tests/testnet/api-e2e.mjs",
+    "test:security": "node tests/testnet/security-invariants.mjs",
+    "check:all": "pnpm lint:punctuation && pnpm verify:guards && pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm typecheck && pnpm test:ts && pnpm test:contracts"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "^14.0.0",

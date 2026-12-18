@@ -29,7 +29,7 @@ function scanDir(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) scanDir(full);
-    else if (entry.isFile() && !full.endsWith("network-guard-check.mjs")) {
+    else if (entry.isFile() && !full.endsWith("verify-network-guards.mjs")) {
       const text = fs.readFileSync(full, "utf8");
       assert.ok(
         !/--network\s+(mainnet|public)/i.test(text),

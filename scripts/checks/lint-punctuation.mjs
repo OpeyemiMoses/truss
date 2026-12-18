@@ -45,7 +45,7 @@ function walk(dir) {
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name);
       if (!TEXT_EXTENSIONS.has(ext) && !entry.name.startsWith(".env")) continue;
-      if (fullPath.endsWith("no-em-dash.mjs")) continue;
+      if (fullPath.endsWith("lint-punctuation.mjs")) continue;
       const content = fs.readFileSync(fullPath, "utf8");
       const lines = content.split("\n");
       lines.forEach((line, idx) => {

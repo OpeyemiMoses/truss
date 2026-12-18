@@ -102,8 +102,7 @@ function computeHopOut(edge: PoolEdge, tokenIn: string, amountIn: bigint): {
 }
 
 /**
- * Queries live Stellar Testnet Soroswap pools and computes the optimal 1-hop or 2-hop swap route.
- * Zero mocks: all reserve data is read directly from live Soroswap Testnet pair contracts.
+ * Queries Stellar Testnet Soroswap pools and computes the optimal 1-hop or 2-hop swap route.
  */
 export async function quoteLiveSoroswapSwap(params: {
   tokenIn: string;

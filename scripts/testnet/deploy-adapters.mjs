@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * TRUSS Phase 3 Live Stellar Testnet Deployment & Multi-Protocol E2E Proof.
- * Executes real transactions against live Blend TestnetV2, DeFindex Testnet,
- * Soroswap Testnet Router, and Reflector SEP-40 Oracle. Zero mocks.
+ * TRUSS Adapter Deployment and Multi-Protocol Verification on Stellar Testnet.
+ * Executes transactions against Blend TestnetV2, DeFindex Testnet,
+ * Soroswap Testnet Router, and Reflector SEP-40 Oracle.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -68,7 +68,7 @@ async function withRetry(fn, label, attempts = 4) {
 
 function loadDeployer() {
   if (!fs.existsSync(KEY_FILE)) {
-    throw new Error(`Missing Testnet deployer key at ${KEY_FILE}. Run deploy-phase2.mjs first.`);
+    throw new Error(`Missing Testnet deployer key at ${KEY_FILE}. Run deploy-core.mjs first.`);
   }
   const saved = JSON.parse(fs.readFileSync(KEY_FILE, "utf8"));
   return Keypair.fromSecret(saved.secret);
@@ -180,7 +180,7 @@ async function main() {
   const coreContract = new Contract(coreId);
   const factoryContract = new Contract(factoryId);
 
-  console.log("\n=== 1. Uploading & Deploying Phase 3 Adapters + Upgraded Strategy Vault WASM ===");
+  console.log("\n=== 1. Uploading & Deploying Protocol Adapters + Strategy Vault WASM ===");
   const blendWasm = await uploadWasm(deployer, "blend_adapter.wasm");
   const defindexWasm = await uploadWasm(deployer, "defindex_adapter.wasm");
   const soroswapWasm = await uploadWasm(deployer, "soroswap_adapter.wasm");
@@ -198,7 +198,7 @@ async function main() {
     "soroswap_adapter (v3)"
   );
 
-  console.log("\n=== 2. Registering Live Phase 3 Adapters in truss_core & Updating Factory WASM ===");
+  console.log("\n=== 2. Registering Protocol Adapters in truss_core & Updating Factory WASM ===");
   for (const [protoId, adapterId, collateralElig] of [
     ["blend_v2", blendAdapter.contractId, true],
     ["defindex", defindexAdapter.contractId, true],
@@ -372,12 +372,12 @@ async function main() {
   existing.explorerLinks.defindex_adapter = buildTestnetExplorerContractUrl(defindexAdapter.contractId);
   existing.explorerLinks.soroswap_adapter = buildTestnetExplorerContractUrl(soroswapAdapter.contractId);
   existing.explorerLinks.multi_venue_strategy_vault = buildTestnetExplorerContractUrl(multiVaultId);
-  existing.explorerLinks.phase3SwapTx = buildTestnetExplorerTxUrl(swapRes.txHash);
-  existing.explorerLinks.phase3AllocUsdcTx = buildTestnetExplorerTxUrl(allocUsdcRes.txHash);
-  existing.explorerLinks.phase3AllocXlmTx = buildTestnetExplorerTxUrl(allocXlmRes.txHash);
-  existing.explorerLinks.phase3AutoUnwindRedeemTx = buildTestnetExplorerTxUrl(redeemRes.txHash);
+  existing.explorerLinks.swapTx = buildTestnetExplorerTxUrl(swapRes.txHash);
+  existing.explorerLinks.allocUsdcTx = buildTestnetExplorerTxUrl(allocUsdcRes.txHash);
+  existing.explorerLinks.allocXlmTx = buildTestnetExplorerTxUrl(allocXlmRes.txHash);
+  existing.explorerLinks.autoUnwindRedeemTx = buildTestnetExplorerTxUrl(redeemRes.txHash);
 
-  existing.phase3LiveVerification = {
+  existing.adapterVerification = {
     multiVaultId,
     depositedXlmStroops: "1000000000",
     mintedShares: mintedShares.toString(),
@@ -405,10 +405,10 @@ async function main() {
   };
 
   fs.writeFileSync(manifestPath, JSON.stringify(existing, null, 2) + "\n");
-  console.log("\nPhase 3 live multi-protocol verification saved to docs/deployments/testnet.json");
+  console.log("\nMulti-protocol adapter verification saved to docs/deployments/testnet.json");
 }
 
 main().catch((err) => {
-  console.error("Phase 3 live Testnet execution failed:", err);
+  console.error("Adapter Testnet deployment failed:", err);
   process.exit(1);
 });

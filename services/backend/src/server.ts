@@ -55,7 +55,6 @@ app.get("/health", async () => {
     passphrase: net.passphrase,
     protocolVersion: net.protocolVersion,
     rpcUrl: config.rpcUrl,
-    zeroMocks: true,
     storage: storageStats,
     indexer: checkpoint,
     snapshots: snapshotWorker.getStatus(),

@@ -127,8 +127,8 @@ export function TrussDashboard() {
             STELLAR TESTNET ONLY
           </span>
           <span>
-            Live on-chain Testnet environment. Zero mocked data. Testnet TRSS has no real monetary
-            value and is not redeemable for real USD.
+            Stellar Testnet environment. Testnet TRSS has no real monetary value and is not
+            redeemable for real USD.
           </span>
         </div>
         <span className="font-mono text-[11px] text-amber-300/80">
@@ -264,7 +264,7 @@ export function TrussDashboard() {
             </div>
             <div className="mt-1 text-xl font-semibold text-white">{activeNav}</div>
             <div className="mt-1 text-[11px] text-emerald-400 font-mono">
-              Zero Mocks | 100% Live RPC
+              Soroban Testnet RPC
             </div>
           </div>
         </section>
@@ -377,7 +377,7 @@ export function TrussDashboard() {
           </section>
         )}
 
-        {/* Live Deployed TRUSS Phase 2 Strategy Vault */}
+        {/* Deployed TRUSS Strategy Vault */}
         {liveData?.deployedVault && (
           <section className="rounded-lg border border-emerald-500/30 bg-[#0d1418] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

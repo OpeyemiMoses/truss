@@ -1,6 +1,6 @@
 # TRUSS Threat Model
 
-**Status:** Active working document (Phase 1 baseline)  
+**Status:** Active working document  
 **Environment:** Stellar Testnet only
 
 ## 1. Critical Attack Surfaces & Mitigations
