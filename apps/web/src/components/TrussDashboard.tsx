@@ -11,10 +11,13 @@ import {
 } from "@stellar/freighter-api";
 import {
   AlertTriangle,
+  ArrowDownToLine,
   ArrowDownUp,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUpFromLine,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Clock,
   Coins,
@@ -222,11 +225,12 @@ export function TrussDashboard() {
   const defindexXlmPct = Math.max(0, Math.min(100, Number(defindexXlmInput) || 0));
   const totalAllocationPct = blendUsdcPct + blendXlmPct + defindexXlmPct;
 
-  // Deposit / Redeem quick inputs
+  // Deposit / Redeem quick inputs & per-vault Deposit/Withdraw tab state
   const [depositVaultId, setDepositVaultId] = useState("");
   const [depositAmountXlm, setDepositAmountXlm] = useState("50");
   const [redeemSharesInput, setRedeemSharesInput] = useState("10");
-  const [pendingDeployVaultId, setPendingDeployVaultId] = useState<string | null>(null);
+  const [vaultActionTab, setVaultActionTab] = useState<Record<string, "deposit" | "withdraw">>({});
+  const [convertedVaultIds, setConvertedVaultIds] = useState<Record<string, boolean>>({});
 
   // Deployed Strategy Management editor state
   const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
@@ -587,7 +591,7 @@ export function TrussDashboard() {
     );
   }
 
-  async function handleDeposit(vault: UserVaultItem) {
+  async function handleDepositStep1(vault: UserVaultItem) {
     if (!walletAddress) return;
     const rawInput = depositVaultId === vault.vaultId ? depositAmountXlm : "50";
     const amt = Number(rawInput);
@@ -601,19 +605,15 @@ export function TrussDashboard() {
     const nonXlmPositions = vault.positions.filter(
       (p) => p.assetId !== VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
     );
-    const xlmPositions = vault.positions.filter(
-      (p) => p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
-    );
     const needsConversion = nonXlmPositions.length > 0;
 
     setTxState("busy");
     setTxExplorerUrl(null);
     setWalletError(null);
-    setPendingDeployVaultId(null);
 
     try {
       if (!needsConversion) {
-        // 100% XLM strategy: single-shot atomic deposit + deploy across all XLM venues
+        // 100% XLM vault: single-shot atomic deposit + deploy across all XLM venues
         try {
           const res = await buildSignSubmitStep(
             {
@@ -625,7 +625,7 @@ export function TrussDashboard() {
               minSharesOut: "1",
               minOutBps: 9000,
             },
-            "Deploying: "
+            "Deposit & Deploy: "
           );
           setTxState("confirmed");
           setTxMessage(`Deposited ${amt} XLM and deployed across all venues.`);
@@ -633,7 +633,6 @@ export function TrussDashboard() {
           await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
           return;
         } catch (v2Err) {
-          // Graceful fallback if this is a legacy v1 vault deployed before the upgrade
           if (/cancelled|canceled|declined|rejected/i.test(String(v2Err))) throw v2Err;
           await buildSignSubmitStep(
             {
@@ -664,12 +663,9 @@ export function TrussDashboard() {
         }
       }
 
-      // Mixed-asset strategy (e.g. Blend USDC + Blend XLM + DeFindex XLM):
-      // Step 1/2: Deposit XLM + auto-convert non-XLM slices via Soroswap inside the vault
-      // Step 2/2: Deploy ALL converted & remaining assets across every venue in one shot
-      let usedV2 = true;
+      // Mixed-asset vault Step 1: Deposit XLM + auto-convert non-XLM slices via Soroswap
       try {
-        await buildSignSubmitStep(
+        const res = await buildSignSubmitStep(
           {
             type: "vault_deposit_and_convert",
             sourceAddress: walletAddress,
@@ -679,12 +675,16 @@ export function TrussDashboard() {
             minSharesOut: "1",
             swapMinOuts: ["1"],
           },
-          "Step 1/2 (Convert & Deposit): "
+          "Step 1 (Convert & Deposit): "
         );
+        setConvertedVaultIds((prev) => ({ ...prev, [vault.vaultId]: true }));
+        setTxState("confirmed");
+        setTxMessage(`Step 1 complete. Click 2. Deploy to Venues to route into all pools.`);
+        setTxExplorerUrl(res.explorerUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
       } catch (v2Err) {
         if (/cancelled|canceled|declined|rejected/i.test(String(v2Err))) throw v2Err;
-        usedV2 = false;
-        // Legacy v1 vault fallback: deposit -> swap USDC slice -> allocate USDC -> allocate XLM
+        // Legacy v1 vault fallback: deposit XLM -> swap USDC slice inside vault
         await buildSignSubmitStep(
           {
             type: "vault_deposit",
@@ -694,12 +694,13 @@ export function TrussDashboard() {
             amount: amountStroops.toString(),
             minSharesOut: "1",
           },
-          "Step 1/3 (Deposit): "
+          "Step 1a (Deposit): "
         );
         const nonXlmPct = nonXlmPositions.reduce((s, p) => s + p.weightPct, 0);
         const swapIn = (amountStroops * BigInt(nonXlmPct)) / 100n;
+        let lastUrl: string | null = null;
         if (swapIn > 0n) {
-          await buildSignSubmitStep(
+          const swapRes = await buildSignSubmitStep(
             {
               type: "vault_swap_idle",
               sourceAddress: walletAddress,
@@ -708,61 +709,15 @@ export function TrussDashboard() {
               amountIn: swapIn.toString(),
               amountOutMin: "1",
             },
-            "Step 2/3 (Convert to USDC): "
+            "Step 1b (Convert to USDC): "
           );
+          lastUrl = swapRes.explorerUrl;
         }
-        let lastUrl: string | null = null;
-        const allocUsdc = await buildSignSubmitStep(
-          {
-            type: "vault_allocate_idle",
-            sourceAddress: walletAddress,
-            vaultId: vault.vaultId,
-            asset: nonXlmPositions[0].assetId,
-            minOutBps: 9000,
-          },
-          "Step 3/3 (Deploy USDC): "
-        );
-        lastUrl = allocUsdc.explorerUrl;
-        if (xlmPositions.length > 0) {
-          const allocXlm = await buildSignSubmitStep(
-            {
-              type: "vault_allocate_idle",
-              sourceAddress: walletAddress,
-              vaultId: vault.vaultId,
-              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
-              minOutBps: 9000,
-            },
-            "Finalizing (Deploy XLM): "
-          );
-          lastUrl = allocXlm.explorerUrl;
-        }
+        setConvertedVaultIds((prev) => ({ ...prev, [vault.vaultId]: true }));
         setTxState("confirmed");
-        setTxMessage(`Deposited ${amt} XLM and routed across all venues.`);
+        setTxMessage(`Step 1 complete. Click 2. Deploy to Venues to finish.`);
         setTxExplorerUrl(lastUrl);
         await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
-        return;
-      }
-
-      if (usedV2) {
-        try {
-          const step2 = await buildSignSubmitStep(
-            {
-              type: "vault_deploy_all_idle",
-              sourceAddress: walletAddress,
-              vaultId: vault.vaultId,
-              minOutBps: 9000,
-            },
-            "Step 2/2 (Deploy to Venues): "
-          );
-          setTxState("confirmed");
-          setTxMessage(`Deposited ${amt} XLM and deployed across all venues.`);
-          setTxExplorerUrl(step2.explorerUrl);
-          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
-        } catch (step2Err) {
-          setPendingDeployVaultId(vault.vaultId);
-          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
-          throw step2Err;
-        }
       }
     } catch (err) {
       setTxState("error");
@@ -770,26 +725,71 @@ export function TrussDashboard() {
     }
   }
 
-  async function handleFinishPendingDeploy(vault: UserVaultItem) {
+  async function handleDepositStep2(vault: UserVaultItem) {
     if (!walletAddress) return;
     setTxState("busy");
     setTxExplorerUrl(null);
     setWalletError(null);
+
+    const nonXlmPositions = vault.positions.filter(
+      (p) => p.assetId !== VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
+    );
+    const xlmPositions = vault.positions.filter(
+      (p) => p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
+    );
+
     try {
-      const res = await buildSignSubmitStep(
-        {
-          type: "vault_deploy_all_idle",
-          sourceAddress: walletAddress,
-          vaultId: vault.vaultId,
-          minOutBps: 9000,
-        },
-        "Finishing deploy: "
-      );
-      setPendingDeployVaultId(null);
-      setTxState("confirmed");
-      setTxMessage(`Deployed converted balances across all venues in ${vault.name}.`);
-      setTxExplorerUrl(res.explorerUrl);
-      await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      try {
+        const res = await buildSignSubmitStep(
+          {
+            type: "vault_deploy_all_idle",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            minOutBps: 9000,
+          },
+          "Step 2 (Deploy to Venues): "
+        );
+        setConvertedVaultIds((prev) => ({ ...prev, [vault.vaultId]: false }));
+        setTxState("confirmed");
+        setTxMessage(`Deployed across all venues in ${vault.name}.`);
+        setTxExplorerUrl(res.explorerUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      } catch (v2Err) {
+        if (/cancelled|canceled|declined|rejected/i.test(String(v2Err))) throw v2Err;
+        // Legacy v1 vault fallback: allocate idle USDC then idle XLM
+        let lastUrl: string | null = null;
+        if (nonXlmPositions.length > 0) {
+          const r1 = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: nonXlmPositions[0].assetId,
+              minOutBps: 9000,
+            },
+            "Deploying USDC: "
+          );
+          lastUrl = r1.explorerUrl;
+        }
+        if (xlmPositions.length > 0) {
+          const r2 = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+              minOutBps: 9000,
+            },
+            "Deploying XLM: "
+          );
+          lastUrl = r2.explorerUrl;
+        }
+        setConvertedVaultIds((prev) => ({ ...prev, [vault.vaultId]: false }));
+        setTxState("confirmed");
+        setTxMessage(`Deployed across all venues in ${vault.name}.`);
+        setTxExplorerUrl(lastUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      }
     } catch (err) {
       setTxState("error");
       setTxMessage(formatFriendlyError(err, "vault_deploy_all_idle"));
@@ -1554,164 +1554,277 @@ export function TrussDashboard() {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {portfolio!.vaults.map((v) => (
-                      <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-5">
-                        <div className="flex flex-wrap items-start justify-between gap-4">
-                          <div>
-                            <div className="text-[16px] font-bold text-[#090A0D]">{v.name}</div>
-                            <div className="text-[12.5px] text-[#646875]">
-                              {v.symbol} · ${v.sharePriceUsd}
-                            </div>
-                          </div>
-                          <div className="flex items-start gap-6 text-right">
-                            <div>
-                              <div className="inline-flex items-center justify-end gap-1 text-[11px] uppercase tracking-wider text-[#767A87]">
-                                <span>Est. APY</span>
-                                <InfoTip
-                                  align="right"
-                                  text={`Live weighted APY across this vault's venues${v.estimatedAprPct !== null ? ` (${formatRatePct(v.estimatedAprPct)} base APR)` : ""}.`}
-                                />
-                              </div>
-                              <div className="text-[20px] font-extrabold font-mono text-[#090A0D]">
-                                {formatRatePct(v.estimatedApyPct)}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
-                                Value
-                              </div>
-                              <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
-                                <AnimatedNumber value={Number(v.navUsd)} decimals={2} prefix="$" />
-                              </div>
-                            </div>
-                          </div>
-                        </div>
+                    {portfolio!.vaults.map((v) => {
+                      const mode = vaultActionTab[v.vaultId] ?? "deposit";
+                      const needsConversion = v.positions.some(
+                        (p) =>
+                          p.assetId !== VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
+                      );
+                      const hasUndeployedValue =
+                        Number(v.navUsd) > 0.01 &&
+                        v.positions.every((p) => BigInt(p.deployedRaw || "0") === 0n);
+                      const step2Ready = Boolean(convertedVaultIds[v.vaultId]) || hasUndeployedValue;
 
-                        <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 text-[12.5px]">
-                          <div>
-                            <div className="text-[#767A87]">Free Shares</div>
-                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
-                              {v.unlockedShares}
+                      return (
+                        <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-5">
+                          {/* Vault Header with Pixel-Aligned Est. APY and Value */}
+                          <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div>
+                              <div className="text-[16px] font-bold text-[#090A0D] leading-snug">
+                                {v.name}
+                              </div>
+                              <div className="text-[12.5px] text-[#646875] mt-0.5">
+                                {v.symbol} · ${v.sharePriceUsd}
+                              </div>
+                            </div>
+                            <div className="flex items-start gap-7 text-right">
+                              <div>
+                                <div className="h-4 flex items-center justify-end gap-1 text-[11px] uppercase tracking-wider text-[#767A87] leading-none">
+                                  <span>Est. APY</span>
+                                  <InfoTip
+                                    align="right"
+                                    text={`Live weighted APY across this vault's venues${v.estimatedAprPct !== null ? ` (${formatRatePct(v.estimatedAprPct)} base APR)` : ""}.`}
+                                  />
+                                </div>
+                                <div className="mt-1.5 text-[22px] leading-none font-extrabold font-mono text-[#090A0D]">
+                                  {formatRatePct(v.estimatedApyPct)}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="h-4 flex items-center justify-end text-[11px] uppercase tracking-wider text-[#767A87] leading-none">
+                                  <span>Value</span>
+                                </div>
+                                <div className="mt-1.5 text-[22px] leading-none font-extrabold font-mono text-[#090A0D]">
+                                  <AnimatedNumber
+                                    value={Number(v.navUsd)}
+                                    decimals={2}
+                                    prefix="$"
+                                  />
+                                </div>
+                              </div>
                             </div>
                           </div>
-                          <div>
-                            <div className="text-[#767A87]">Locked Collateral</div>
-                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
-                              {v.lockedShares}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[#767A87]">Borrowed TRSS</div>
-                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
-                              {v.debtTrss}
-                            </div>
-                          </div>
-                        </div>
 
-                        {/* Deposit & Withdraw Controls with Max buttons */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <div className="flex items-center gap-2">
-                            <div className="relative flex items-center flex-1">
-                              <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={depositVaultId === v.vaultId ? depositAmountXlm : "50"}
-                                onChange={(e) => {
-                                  setDepositVaultId(v.vaultId);
-                                  setDepositAmountXlm(e.target.value);
-                                }}
-                                className="w-full rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-12 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
-                                placeholder="XLM"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const maxXlm = Math.max(
-                                    0,
-                                    Number(portfolio?.balances.xlm ?? 0) - 2
-                                  );
-                                  setDepositVaultId(v.vaultId);
-                                  setDepositAmountXlm(maxXlm.toFixed(2));
-                                }}
-                                className="absolute right-2.5 text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D]"
-                              >
-                                Max
-                              </button>
-                            </div>
+                          {/* Separate Deposit / Withdraw Tabs */}
+                          <div className="border-b border-black/[0.07] flex items-center gap-6">
                             <button
                               type="button"
-                              onClick={() => handleDeposit(v)}
-                              disabled={txState === "busy"}
-                              className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white shrink-0 disabled:opacity-45"
+                              data-active={mode === "deposit" ? "true" : "false"}
+                              onClick={() =>
+                                setVaultActionTab((prev) => ({ ...prev, [v.vaultId]: "deposit" }))
+                              }
+                              className={`truss-underline pb-2.5 text-[13px] font-semibold ${
+                                mode === "deposit"
+                                  ? "text-[#090A0D]"
+                                  : "text-[#646875] hover:text-[#090A0D]"
+                              }`}
                             >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Deposit</span>
+                              <ArrowDownToLine className="w-3.5 h-3.5" />
+                              <span>Deposit XLM</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-active={mode === "withdraw" ? "true" : "false"}
+                              onClick={() =>
+                                setVaultActionTab((prev) => ({ ...prev, [v.vaultId]: "withdraw" }))
+                              }
+                              className={`truss-underline pb-2.5 text-[13px] font-semibold ${
+                                mode === "withdraw"
+                                  ? "text-[#090A0D]"
+                                  : "text-[#646875] hover:text-[#090A0D]"
+                              }`}
+                            >
+                              <ArrowUpFromLine className="w-3.5 h-3.5" />
+                              <span>Withdraw XLM</span>
                             </button>
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <div className="relative flex items-center flex-1">
-                              <input
-                                type="number"
-                                min="0.1"
-                                step="0.5"
-                                value={redeemSharesInput}
-                                onChange={(e) => setRedeemSharesInput(e.target.value)}
-                                className="w-full rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-12 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
-                                placeholder="Shares"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setRedeemSharesInput(v.unlockedShares)}
-                                disabled={Number(v.unlockedShares) <= 0}
-                                className="absolute right-2.5 text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D] disabled:opacity-35"
-                              >
-                                Max
-                              </button>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRedeem(v)}
-                              disabled={Number(v.unlockedShares) <= 0 || txState === "busy"}
-                              className="truss-btn-secondary py-1.5 px-2 text-[12.5px] font-semibold text-[#090A0D] disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                            >
-                              <span>Withdraw</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
+                          {/* Amount Input Row (Matches Reference Layout) */}
+                          {mode === "deposit" ? (
+                            <div className="space-y-4">
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between text-[12.5px]">
+                                  <span className="font-medium text-[#525560]">
+                                    Deposit Amount (XLM)
+                                  </span>
+                                  <span className="font-mono text-[#646875]">
+                                    Wallet: {Number(portfolio?.balances.xlm ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} XLM
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    step="1"
+                                    value={depositVaultId === v.vaultId ? depositAmountXlm : "50"}
+                                    onChange={(e) => {
+                                      setDepositVaultId(v.vaultId);
+                                      setDepositAmountXlm(e.target.value);
+                                    }}
+                                    className="flex-1 rounded-[10px] border border-black/[0.12] bg-[#F4F5F8] px-4 py-3 text-[15px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                                    placeholder="0.00"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const maxXlm = Math.max(
+                                        0,
+                                        Number(portfolio?.balances.xlm ?? 0) - 2
+                                      );
+                                      setDepositVaultId(v.vaultId);
+                                      setDepositAmountXlm(maxXlm.toFixed(2));
+                                    }}
+                                    className="px-3 py-2 text-[13px] font-bold text-[#090A0D] truss-underline shrink-0"
+                                  >
+                                    Max
+                                  </button>
+                                </div>
+                              </div>
 
-                        {/* Current Venue Allocations + Deploy / Manage Strategy Actions */}
-                        <div className="pt-4 border-t border-black/[0.06] space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[11.5px] uppercase tracking-wider text-[#767A87]">
-                              Allocations
-                            </span>
-                            <div className="flex items-center gap-4">
-                              {pendingDeployVaultId === v.vaultId && (
+                              {/* Clean Key-Value Position Summary */}
+                              <div className="border-t border-black/[0.06] pt-3.5 space-y-2 text-[12.5px]">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Free Shares</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    {v.unlockedShares}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Locked Collateral</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    {v.lockedShares}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Borrowed TRSS</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    {v.debtTrss}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* 2-Step Convert & Deposit | Deploy to Venues Action Bar */}
+                              {needsConversion ? (
+                                <div className="grid grid-cols-2 gap-3 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDepositStep1(v)}
+                                    disabled={txState === "busy"}
+                                    className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all disabled:opacity-45 ${
+                                      step2Ready
+                                        ? "bg-[#F4F5F8] text-[#646875] border border-black/[0.08] hover:text-[#090A0D]"
+                                        : "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                    }`}
+                                  >
+                                    {step2Ready && <Check className="w-3.5 h-3.5 text-[#16A34A]" />}
+                                    <span>1. Convert &amp; Deposit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDepositStep2(v)}
+                                    disabled={!step2Ready || txState === "busy"}
+                                    className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all ${
+                                      step2Ready
+                                        ? "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                        : "bg-[#E6E8EE] text-[#8E93A2] cursor-not-allowed"
+                                    }`}
+                                  >
+                                    <Layers className="w-3.5 h-3.5" />
+                                    <span>2. Deploy to Venues</span>
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  onClick={() => handleFinishPendingDeploy(v)}
+                                  onClick={() => handleDepositStep1(v)}
                                   disabled={txState === "busy"}
-                                  className="truss-underline text-[12px] font-semibold text-[#090A0D] disabled:opacity-40"
+                                  className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
                                 >
-                                  <Layers className="w-3.5 h-3.5" />
-                                  <span>Finish Deploy</span>
+                                  <Plus className="w-4 h-4" />
+                                  <span>Deposit &amp; Deploy XLM</span>
                                 </button>
                               )}
+                            </div>
+                          ) : (
+                            <div className="space-y-4">
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between text-[12.5px]">
+                                  <span className="font-medium text-[#525560]">
+                                    Withdraw Shares
+                                  </span>
+                                  <span className="font-mono text-[#646875]">
+                                    Free: {v.unlockedShares} shares
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                  <input
+                                    type="number"
+                                    min="0.1"
+                                    step="0.5"
+                                    value={redeemSharesInput}
+                                    onChange={(e) => setRedeemSharesInput(e.target.value)}
+                                    className="flex-1 rounded-[10px] border border-black/[0.12] bg-[#F4F5F8] px-4 py-3 text-[15px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                                    placeholder="0.0000"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setRedeemSharesInput(v.unlockedShares)}
+                                    disabled={Number(v.unlockedShares) <= 0}
+                                    className="px-3 py-2 text-[13px] font-bold text-[#090A0D] truss-underline disabled:opacity-35 shrink-0"
+                                  >
+                                    Max
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="border-t border-black/[0.06] pt-3.5 space-y-2 text-[12.5px]">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Free Shares</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    {v.unlockedShares}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Locked Collateral</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    {v.lockedShares}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#646875]">Share Price</span>
+                                  <span className="font-mono font-semibold text-[#090A0D]">
+                                    ${v.sharePriceUsd}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRedeem(v)}
+                                disabled={Number(v.unlockedShares) <= 0 || txState === "busy"}
+                                className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <span>Withdraw to XLM</span>
+                                <ArrowRight className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Current Venue Allocations + Manage Strategy Action */}
+                          <div className="pt-4 border-t border-black/[0.06] space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11.5px] uppercase tracking-wider text-[#767A87]">
+                                Allocations
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => openVaultEditor(v)}
                                 className="truss-underline text-[12px] font-semibold text-[#090A0D]"
                               >
                                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                                <span>
-                                  {editingVaultId === v.vaultId ? "Close" : "Manage"}
-                                </span>
+                                <span>{editingVaultId === v.vaultId ? "Close" : "Manage"}</span>
                               </button>
                             </div>
-                          </div>
 
                           <div className="space-y-2">
                             {v.positions.map((p) => (
@@ -1862,7 +1975,8 @@ export function TrussDashboard() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
