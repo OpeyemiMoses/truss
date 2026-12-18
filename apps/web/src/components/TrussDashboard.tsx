@@ -19,6 +19,8 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coins,
   Layers,
@@ -353,7 +355,9 @@ export function TrussDashboard() {
   })();
 
   const activeStrategyVault =
-    portfolio?.vaults.find((v) => v.vaultId === selectedVaultId) ?? portfolio?.vaults[0] ?? null;
+    selectedVaultId
+      ? portfolio?.vaults.find((v) => v.vaultId === selectedVaultId) ?? null
+      : null;
 
   // Toggle a venue with + / - in the Strategy Builder and auto-rebalance weights to 100%
   function toggleBuilderVenue(key: "blendUsdc" | "blendXlm" | "defindexXlm") {
@@ -427,7 +431,7 @@ export function TrussDashboard() {
       setPortfolio(data);
       if (data.vaults.length > 0) {
         setSelectedVaultId((prev) =>
-          prev && data.vaults.some((v) => v.vaultId === prev) ? prev : data.vaults[0].vaultId
+          prev && data.vaults.some((v) => v.vaultId === prev) ? prev : ""
         );
         setDepositVaultId((prev) => prev || data.vaults[0].vaultId);
         setBorrowVaultId((prev) => prev || data.vaults[0].vaultId);
@@ -1026,10 +1030,12 @@ export function TrussDashboard() {
         let lastUrl: string | null = null;
 
         for (const leg of otherLegs) {
+          const rawDep = BigInt(leg.deployedRaw);
+          const safeFull = rawDep > 100n ? (rawDep * 9995n) / 10000n : rawDep;
           const pullRaw =
             ratioBps >= 9990
-              ? BigInt(leg.deployedRaw)
-              : (BigInt(leg.deployedRaw) * BigInt(ratioBps)) / 10000n;
+              ? safeFull
+              : (rawDep * BigInt(ratioBps)) / 10000n;
           if (pullRaw <= 0n) continue;
           const r = await buildSignSubmitStep(
             {
@@ -1162,18 +1168,20 @@ export function TrussDashboard() {
         for (const leg of vault.positions) {
           const dep = BigInt(leg.deployedRaw || "0");
           if (dep <= 0n) continue;
+          const safePull = dep > 100n ? (dep * 9995n) / 10000n : dep;
           await buildSignSubmitStep(
             {
               type: "vault_withdraw_from_venue",
               sourceAddress: walletAddress,
               vaultId: vault.vaultId,
               allocIndex: leg.index,
-              amount: dep.toString(),
+              amount: safePull.toString(),
+              minOut: "1",
             },
             `Unwinding ${leg.protocol} ${leg.asset}: `
           );
-          if (leg.assetId === usdcId) totalUsdcRaw += dep;
-          else totalXlmRaw += dep;
+          if (leg.assetId === usdcId) totalUsdcRaw += safePull;
+          else totalXlmRaw += safePull;
         }
 
         const xlmValUsd = (Number(totalXlmRaw) / 1e7) * xlmUsd;
@@ -1363,14 +1371,17 @@ export function TrussDashboard() {
 
   async function handleUnwindVenue(vault: UserVaultItem, allocIndex: number, deployedRaw: string) {
     if (!walletAddress) return;
-    if (BigInt(deployedRaw || "0") <= 0n) return;
+    const raw = BigInt(deployedRaw || "0");
+    if (raw <= 0n) return;
+    const safePull = raw > 100n ? (raw * 9995n) / 10000n : raw;
     await executeWalletAction(
       {
         type: "vault_withdraw_from_venue",
         sourceAddress: walletAddress,
         vaultId: vault.vaultId,
         allocIndex,
-        amount: deployedRaw,
+        amount: safePull.toString(),
+        minOut: "1",
       },
       `Pulling deployed liquidity back into ${vault.name}...`,
       `Unwound venue position back to idle balance in ${vault.name}.`
@@ -2117,13 +2128,14 @@ export function TrussDashboard() {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {/* Compact Scannable My Strategies List */}
+                    {/* Compact Scannable My Strategies List (Collapsed by Default) */}
                     <div className="truss-card-light rounded-[20px] overflow-hidden">
-                      <div className="grid grid-cols-[1fr_auto_auto_auto] gap-4 px-5 py-3 border-b border-black/[0.06] text-[11px] uppercase tracking-wider text-[#767A87]">
+                      <div className="grid grid-cols-[1fr_auto_auto_auto_20px] gap-4 px-5 py-3 border-b border-black/[0.06] text-[11px] uppercase tracking-wider text-[#767A87]">
                         <span>Strategy</span>
                         <span className="text-right">APY</span>
                         <span className="text-right">Position</span>
                         <span className="text-right">Debt</span>
+                        <span />
                       </div>
                       <div className="divide-y divide-black/[0.05]">
                         {portfolio!.vaults.map((item) => {
@@ -2133,11 +2145,12 @@ export function TrussDashboard() {
                               key={item.vaultId}
                               type="button"
                               onClick={() => {
-                                setSelectedVaultId(item.vaultId);
-                                setDepositVaultId(item.vaultId);
+                                const nextId = isSelected ? "" : item.vaultId;
+                                setSelectedVaultId(nextId);
+                                if (nextId) setDepositVaultId(nextId);
                                 setEditingVaultId(null);
                               }}
-                              className={`w-full text-left grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-5 py-3.5 transition-colors ${
+                              className={`w-full text-left grid grid-cols-[1fr_auto_auto_auto_20px] items-center gap-4 px-5 py-3.5 transition-colors ${
                                 isSelected
                                   ? "bg-[#F4F5F8]"
                                   : "bg-white hover:bg-[#FAFAFC]"
@@ -2167,6 +2180,13 @@ export function TrussDashboard() {
                               </div>
                               <div className="text-right font-mono text-[12px] text-[#646875] whitespace-nowrap">
                                 {item.debtTrss} TRSS
+                              </div>
+                              <div className="flex justify-end text-[#767A87]">
+                                {isSelected ? (
+                                  <ChevronUp className="w-4 h-4 text-[#090A0D]" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4" />
+                                )}
                               </div>
                             </button>
                           );

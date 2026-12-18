@@ -139,6 +139,7 @@ export type TrussTxAction =
       vaultId: string;
       allocIndex: number;
       amount: string;
+      minOut?: string;
     }
   | {
       type: "soroswap_direct_swap";
@@ -366,8 +367,10 @@ function buildOperationForAction(action: TrussTxAction): xdr.Operation {
     case "vault_withdraw_from_venue":
       return new Contract(action.vaultId).call(
         "withdraw_from_venue",
+        new Address(action.sourceAddress).toScVal(),
         xdr.ScVal.scvU32(action.allocIndex),
-        nativeToScVal(BigInt(action.amount), { type: "i128" })
+        nativeToScVal(BigInt(action.amount), { type: "i128" }),
+        nativeToScVal(BigInt(action.minOut ?? "1"), { type: "i128" })
       );
 
     case "soroswap_direct_swap": {
