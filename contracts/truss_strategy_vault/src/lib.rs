@@ -1125,6 +1125,345 @@ impl TrussStrategyVaultContract {
         Ok(shares)
     }
 
+    /// Unwinds non-matching asset venues proportionally to `shares` and swaps them into
+    /// `out_asset` via Soroswap so a subsequent `redeem` exits cleanly in `out_asset`.
+    pub fn prepare_exit(
+        env: Env,
+        out_asset: Address,
+        shares: i128,
+        soroswap_adapter: Address,
+        router: Address,
+        min_out: i128,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if !core.is_adapter_allowed(&soroswap_adapter) {
+            return Err(VaultError::UnsupportedAdapter);
+        }
+        if shares <= 0 || min_out <= 0 {
+            return Err(VaultError::InvalidAmount);
+        }
+        if !Self::is_tracked_asset(&env, &out_asset)? {
+            return Err(VaultError::UnsupportedAsset);
+        }
+
+        let owner_bal = Self::balance(env.clone(), owner.clone());
+        let locked = Self::locked_shares(env.clone());
+        if owner_bal < shares {
+            return Err(VaultError::InsufficientBalance);
+        }
+        if owner_bal - shares < locked {
+            return Err(VaultError::InsufficientUnlockedShares);
+        }
+
+        let supply = Self::total_supply(env.clone());
+        if supply <= 0 {
+            return Err(VaultError::InsufficientBalance);
+        }
+        let full_exit = shares >= supply;
+        let ratio_bps: i128 = if full_exit {
+            i128::from(TOTAL_BPS)
+        } else {
+            mul_div_down(shares, i128::from(TOTAL_BPS), supply)?.max(1)
+        };
+
+        let vault_addr = env.current_contract_address();
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+
+        // 1. Unwind external venues whose asset differs from out_asset
+        let mut other_assets: Vec<Address> = Vec::new(&env);
+        for alloc in allocations.iter() {
+            if alloc.asset == out_asset {
+                continue;
+            }
+            if !other_assets.contains(&alloc.asset) {
+                other_assets.push_back(alloc.asset.clone());
+            }
+            if alloc.adapter != vault_addr {
+                let adapter_client = YieldAdapterClient::new(&env, &alloc.adapter);
+                let ext_val =
+                    adapter_client.underlying_value(&vault_addr, &alloc.venue, &alloc.asset);
+                if ext_val > 0 {
+                    let pull = if full_exit {
+                        ext_val
+                    } else {
+                        mul_div_down(ext_val, ratio_bps, i128::from(TOTAL_BPS))?
+                    };
+                    if pull > 0 {
+                        adapter_client.withdraw(
+                            &vault_addr,
+                            &alloc.venue,
+                            &alloc.asset,
+                            &pull,
+                            &1,
+                        );
+                    }
+                }
+            }
+        }
+
+        // Also include base_asset if it differs from out_asset
+        let base_asset: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::BaseAsset)
+            .ok_or(VaultError::NotInitialized)?;
+        if base_asset != out_asset && !other_assets.contains(&base_asset) {
+            other_assets.push_back(base_asset);
+        }
+
+        // 2. Convert unwound/idle non-out_asset balances into out_asset via Soroswap
+        let mut total_received: i128 = 0;
+        for other in other_assets.iter() {
+            let tok_in = token::Client::new(&env, &other);
+            let idle = tok_in.balance(&vault_addr);
+            if idle <= 0 {
+                continue;
+            }
+            let swap_in = if full_exit {
+                idle
+            } else {
+                mul_div_down(idle, ratio_bps, i128::from(TOTAL_BPS))?
+            };
+            if swap_in <= 0 {
+                continue;
+            }
+            let mut path: Vec<Address> = Vec::new(&env);
+            path.push_back(other.clone());
+            path.push_back(out_asset.clone());
+
+            tok_in.transfer(&vault_addr, &soroswap_adapter, &swap_in);
+            let received = SoroswapAdapterClient::new(&env, &soroswap_adapter).swap_exact_in(
+                &router,
+                &swap_in,
+                &min_out,
+                &path,
+                &vault_addr,
+                &deadline,
+            );
+            total_received = total_received
+                .checked_add(received)
+                .ok_or(VaultError::MathOverflow)?;
+            VaultSwapEvent {
+                token_in: other,
+                token_out: out_asset.clone(),
+                amount_in: swap_in,
+                received,
+            }
+            .publish(&env);
+        }
+
+        extend_instance_ttl(&env);
+        Ok(total_received)
+    }
+
+    /// Step 1 of Rebalance: unwinds external venues and swaps overweight idle assets
+    /// into underweight target assets using live Reflector prices and Soroswap.
+    /// Follow with `deploy_all_idle` to deploy rebalanced balances into all venues.
+    pub fn rebalance_prepare(
+        env: Env,
+        soroswap_adapter: Address,
+        router: Address,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        if Self::locked_shares(env.clone()) > 0 {
+            return Err(VaultError::CollateralLocked);
+        }
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if !core.is_adapter_allowed(&soroswap_adapter) {
+            return Err(VaultError::UnsupportedAdapter);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+
+        // 1. Unwind all external deployed positions into vault idle balances
+        for alloc in allocations.iter() {
+            if alloc.adapter != vault_addr {
+                let adapter_client = YieldAdapterClient::new(&env, &alloc.adapter);
+                let ext_val =
+                    adapter_client.underlying_value(&vault_addr, &alloc.venue, &alloc.asset);
+                if ext_val > 0 {
+                    adapter_client.withdraw(
+                        &vault_addr,
+                        &alloc.venue,
+                        &alloc.asset,
+                        &ext_val,
+                        &1,
+                    );
+                }
+            }
+        }
+
+        // 2. Collect unique tracked assets and their target_bps sums
+        let base_asset: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::BaseAsset)
+            .ok_or(VaultError::NotInitialized)?;
+        let mut assets: Vec<Address> = Vec::new(&env);
+        let mut target_bps_vec: Vec<u32> = Vec::new(&env);
+        assets.push_back(base_asset);
+        target_bps_vec.push_back(0);
+
+        for alloc in allocations.iter() {
+            let mut found: Option<u32> = None;
+            for i in 0..assets.len() {
+                if assets.get(i).unwrap() == alloc.asset {
+                    found = Some(i);
+                    break;
+                }
+            }
+            if let Some(idx) = found {
+                let prev = target_bps_vec.get(idx).unwrap();
+                target_bps_vec.set(idx, prev + alloc.target_bps);
+            } else {
+                assets.push_back(alloc.asset.clone());
+                target_bps_vec.push_back(alloc.target_bps);
+            }
+        }
+
+        // 3. Value each idle asset in USD via Reflector
+        let mut idle_usd_vec: Vec<i128> = Vec::new(&env);
+        let mut total_usd: i128 = 0;
+        for i in 0..assets.len() {
+            let asset = assets.get(i).unwrap();
+            let bal = token::Client::new(&env, &asset).balance(&vault_addr);
+            let usd = if bal > 0 {
+                Self::asset_amount_to_usd(&env, &core_addr, &asset, bal)?
+            } else {
+                0
+            };
+            idle_usd_vec.push_back(usd);
+            total_usd = total_usd.checked_add(usd).ok_or(VaultError::MathOverflow)?;
+        }
+
+        if total_usd <= 0 {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        // 4. Swap excess USD from overweight assets into underweight assets
+        let mut swapped_usd_total: i128 = 0;
+        for i in 0..assets.len() {
+            let target_i = mul_div_down(
+                total_usd,
+                i128::from(target_bps_vec.get(i).unwrap()),
+                i128::from(TOTAL_BPS),
+            )?;
+            let mut excess_i = idle_usd_vec.get(i).unwrap() - target_i;
+            if excess_i <= 0 {
+                continue;
+            }
+            let over_asset = assets.get(i).unwrap();
+
+            for j in 0..assets.len() {
+                if i == j || excess_i <= 0 {
+                    continue;
+                }
+                let target_j = mul_div_down(
+                    total_usd,
+                    i128::from(target_bps_vec.get(j).unwrap()),
+                    i128::from(TOTAL_BPS),
+                )?;
+                let deficit_j = target_j - idle_usd_vec.get(j).unwrap();
+                if deficit_j <= 0 {
+                    continue;
+                }
+                let move_usd = if excess_i < deficit_j {
+                    excess_i
+                } else {
+                    deficit_j
+                };
+                // Skip negligible dust (< $0.05)
+                if move_usd < 5_000_000_000_000 {
+                    continue;
+                }
+
+                let under_asset = assets.get(j).unwrap();
+                let mut amount_in =
+                    Self::usd_to_asset_amount(&env, &core_addr, &over_asset, move_usd)?;
+                let tok_over = token::Client::new(&env, &over_asset);
+                let avail = tok_over.balance(&vault_addr);
+                if amount_in > avail {
+                    amount_in = avail;
+                }
+                if amount_in <= 0 {
+                    continue;
+                }
+
+                let mut path: Vec<Address> = Vec::new(&env);
+                path.push_back(over_asset.clone());
+                path.push_back(under_asset.clone());
+
+                tok_over.transfer(&vault_addr, &soroswap_adapter, &amount_in);
+                let received = SoroswapAdapterClient::new(&env, &soroswap_adapter).swap_exact_in(
+                    &router,
+                    &amount_in,
+                    &1,
+                    &path,
+                    &vault_addr,
+                    &deadline,
+                );
+                VaultSwapEvent {
+                    token_in: over_asset.clone(),
+                    token_out: under_asset,
+                    amount_in,
+                    received,
+                }
+                .publish(&env);
+
+                excess_i -= move_usd;
+                idle_usd_vec.set(i, idle_usd_vec.get(i).unwrap() - move_usd);
+                idle_usd_vec.set(j, idle_usd_vec.get(j).unwrap() + move_usd);
+                swapped_usd_total = swapped_usd_total
+                    .checked_add(move_usd)
+                    .ok_or(VaultError::MathOverflow)?;
+            }
+        }
+
+        extend_instance_ttl(&env);
+        Ok(swapped_usd_total)
+    }
+
     /// Withdraws `amount` of underlying asset from an external allocation back into vault idle balance.
     pub fn withdraw_from_venue(
         env: Env,

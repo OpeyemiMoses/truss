@@ -9,6 +9,7 @@ import {
   VERIFIED_TESTNET_TOKENS,
   assertTestnetConfig,
   fetchLiveBlendReserves,
+  fetchLiveReflectorPrices,
   fetchWalletPortfolio,
 } from "@truss/stellar";
 
@@ -164,18 +165,21 @@ export async function GET(
       }
     }
 
-    // Retry Soroban RPC portfolio read + live Blend rates in parallel
+    // Retry Soroban RPC portfolio read + live Blend rates + Reflector prices in parallel
     let portfolio = null;
-    const [portfolioRes, blendReserves] = await Promise.all([
+    const [portfolioRes, blendReserves, oracleQuotes] = await Promise.all([
       funded
         ? withRetry(() => fetchWalletPortfolio(address, cfg.rpcUrl), 3).catch(() => null)
         : Promise.resolve(null),
       withRetry(() => fetchLiveBlendReserves(cfg.rpcUrl), 2).catch(() => []),
+      withRetry(() => fetchLiveReflectorPrices(cfg.rpcUrl, ["XLM", "USDC"]), 2).catch(() => []),
     ]);
     portfolio = portfolioRes;
 
     const reserveByAsset = new Map(blendReserves.map((r) => [r.assetContractId, r]));
     const xlmReserve = reserveByAsset.get(VERIFIED_TESTNET_TOKENS.XLM.contractId);
+    const xlmPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "XLM")?.priceUsd ?? "0.12");
+    const usdcPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "USDC")?.priceUsd ?? "1.00");
 
     const xlm = portfolio ? stroopsToFixed(portfolio.balances.xlm) : fallbackXlm;
     const usdcRaw = portfolio
@@ -189,7 +193,11 @@ export async function GET(
       const debtRaw = BigInt(item.cdpPosition?.totalDebt ?? "0");
       const hfRaw = Number(item.cdpPosition?.healthFactor1e7 ?? "0") / 1e7;
 
-      const positions = item.vault.positions.map((p, index) => {
+      const idleXlmNum = Number(item.vault.idleXlm ?? "0") / 1e7;
+      const idleUsdcNum = Number(item.vault.idleBlendUsdc ?? "0") / 1e7;
+      const idleUsdNum = idleXlmNum * xlmPriceUsd + idleUsdcNum * usdcPriceUsd;
+
+      const rawLegs = item.vault.positions.map((p, index) => {
         const isDefindex = p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter;
         const protocolKey: "blend" | "defindex" = isDefindex ? "defindex" : "blend";
         const matchedReserve = reserveByAsset.get(p.asset) ?? (isDefindex ? xlmReserve : undefined);
@@ -202,7 +210,6 @@ export async function GET(
           aprPct = matchedReserve.supplyAprPct;
           utilizationPct = Number((matchedReserve.utilizationBps / 100).toFixed(2));
           if (isDefindex) {
-            // DeFindex XLM Vault runs Blend XLM strategy with daily auto-compounding
             const dailyApy = (Math.pow(1 + matchedReserve.supplyAprPct / 100 / 365, 365) - 1) * 100;
             apyPct = Number(dailyApy.toFixed(2));
           } else {
@@ -211,16 +218,19 @@ export async function GET(
         }
 
         const shortProtocol = isDefindex ? "DeFindex" : "Blend";
-        const shortAsset =
-          p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
-            ? "USDC"
-            : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
-              ? "XLM"
-              : p.assetLabel.split(" ")[0] || p.assetLabel;
+        const isUsdc = p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId;
+        const shortAsset = isUsdc
+          ? "USDC"
+          : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
+            ? "XLM"
+            : p.assetLabel.split(" ")[0] || p.assetLabel;
 
         const yieldSource = isDefindex
           ? "Auto-compounded Blend XLM lending via DeFindex."
           : `Borrower interest paid on Blend V2 ${shortAsset} lending pool.`;
+
+        const deployedNum = Number(p.deployedAmount) / 1e7;
+        const deployedUsd = deployedNum * (isUsdc ? usdcPriceUsd : xlmPriceUsd);
 
         return {
           index,
@@ -237,8 +247,29 @@ export async function GET(
           weightPct: Math.round(p.targetBps / 100),
           deployed: stroopsToFixed(p.deployedAmount, 2),
           deployedRaw: p.deployedAmount,
+          deployedUsd,
         };
       });
+
+      const earningUsdNum = rawLegs.reduce((sum, leg) => sum + leg.deployedUsd, 0);
+      const positions = rawLegs.map((leg) => {
+        const actualPct =
+          earningUsdNum > 0.01 ? Math.round((leg.deployedUsd / earningUsdNum) * 100) : 0;
+        const driftPct = earningUsdNum > 0.01 ? actualPct - leg.weightPct : 0;
+        return {
+          ...leg,
+          deployedUsd: leg.deployedUsd.toFixed(2),
+          actualPct,
+          driftPct,
+        };
+      });
+
+      const maxDriftPct =
+        earningUsdNum > 0.05
+          ? Math.max(...positions.map((pos) => Math.abs(pos.driftPct)), 0)
+          : 0;
+      const needsRebalance = earningUsdNum > 0.05 && maxDriftPct >= 5;
+      const hasIdleAssets = idleUsdNum >= 0.05;
 
       const hasRates = positions.some((pos) => pos.apyPct !== null);
       const estimatedApyPct = hasRates
@@ -256,11 +287,28 @@ export async function GET(
           )
         : null;
 
+      // Conservative daily/monthly earnings from live base APR on earning capital (or total NAV if newly created)
+      const yieldPrincipalUsd = earningUsdNum > 0.01 ? earningUsdNum : 0;
+      const annualSimpleUsd =
+        estimatedAprPct !== null ? yieldPrincipalUsd * (estimatedAprPct / 100) : 0;
+      const estDailyUsd = annualSimpleUsd / 365;
+      const estMonthlyUsd = annualSimpleUsd / 12;
+
       return {
         vaultId: item.vault.vaultContractId,
         name: item.vault.name,
         symbol: item.vault.symbol,
         navUsd: Number(item.vault.navUsdFormatted).toFixed(2),
+        earningUsd: earningUsdNum.toFixed(2),
+        idleUsd: idleUsdNum.toFixed(2),
+        idleXlm: idleXlmNum.toFixed(2),
+        idleUsdc: idleUsdcNum.toFixed(2),
+        hasIdleAssets,
+        maxDriftPct,
+        needsRebalance,
+        estDailyUsd: estDailyUsd.toFixed(2),
+        estMonthlyUsd: estMonthlyUsd.toFixed(2),
+        estYearlyUsd: annualSimpleUsd.toFixed(2),
         sharePriceUsd: Number(item.vault.sharePriceUsdFormatted).toFixed(4),
         estimatedApyPct,
         estimatedAprPct,
@@ -281,16 +329,29 @@ export async function GET(
     const hasLowHealth = vaults.some(
       (v) => v.healthFactor !== null && Number(v.healthFactor) < 1.25
     );
+    const totalEarningUsd = vaults.reduce((s, v) => s + Number(v.earningUsd), 0);
+    const totalIdleUsd = vaults.reduce((s, v) => s + Number(v.idleUsd), 0);
+    const totalEstMonthlyUsd = vaults.reduce((s, v) => s + Number(v.estMonthlyUsd), 0);
 
     return NextResponse.json({
       address,
       funded,
       partial: funded && portfolio === null,
       balances: { xlm, usdc, trss },
+      prices: { xlmUsd: xlmPriceUsd, usdcUsd: usdcPriceUsd },
+      riskParams: {
+        borrowRatePct: 4.0,
+        haircutPct: 5,
+        maxLtvPct: 65,
+        liquidationThresholdPct: 75,
+      },
       summary: {
         totalVaultNavUsd: portfolio
           ? Number(portfolio.totalPortfolioNavUsdFormatted).toFixed(2)
           : "0.00",
+        totalEarningUsd: totalEarningUsd.toFixed(2),
+        totalIdleUsd: totalIdleUsd.toFixed(2),
+        totalEstMonthlyUsd: totalEstMonthlyUsd.toFixed(2),
         totalDebtTrss: stroopsToFixed(portfolio?.totalTrssDebt, 2),
         activeVaultCount: vaults.length,
         hasLockedCollateral,

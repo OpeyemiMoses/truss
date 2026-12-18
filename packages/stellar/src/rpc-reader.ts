@@ -77,6 +77,8 @@ export interface LiveDeployedVaultSnapshot {
   isValidVaultProvenance: boolean;
   isCollateralEligible: boolean;
   strategyCount: number;
+  idleXlm: string;
+  idleBlendUsdc: string;
   positions: LiveVaultPositionBreakdown[];
 }
 
@@ -360,6 +362,8 @@ export async function fetchLiveDeployedVaultSnapshot(
     isEligible,
     strategyCount,
     rawPositions,
+    idleXlmRaw,
+    idleUsdcRaw,
   ] = await Promise.all([
     simulateRead<string>(server, vaultId, "name"),
     simulateRead<string>(server, vaultId, "symbol"),
@@ -378,6 +382,12 @@ export async function fetchLiveDeployedVaultSnapshot(
         deployed_amount: bigint;
       }>
     >(server, vaultId, "position_breakdown").catch(() => []),
+    simulateRead<bigint>(server, VERIFIED_TESTNET_TOKENS.XLM.contractId, "balance", [
+      new Address(vaultId).toScVal(),
+    ]).catch(() => 0n),
+    simulateRead<bigint>(server, VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId, "balance", [
+      new Address(vaultId).toScVal(),
+    ]).catch(() => 0n),
   ]);
 
   const tokenByContract = new Map(
@@ -419,6 +429,8 @@ export async function fetchLiveDeployedVaultSnapshot(
     isValidVaultProvenance: Boolean(isValid),
     isCollateralEligible: Boolean(isEligible),
     strategyCount: Number(strategyCount),
+    idleXlm: BigInt(idleXlmRaw).toString(),
+    idleBlendUsdc: BigInt(idleUsdcRaw).toString(),
     positions,
   };
 }

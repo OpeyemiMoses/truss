@@ -84,6 +84,21 @@ export type TrussTxAction =
       minOutBps?: number;
     }
   | {
+      type: "vault_prepare_exit";
+      sourceAddress: string;
+      vaultId: string;
+      outAsset: string;
+      shares: string;
+      minOut?: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
+      type: "vault_rebalance_prepare";
+      sourceAddress: string;
+      vaultId: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
       type: "vault_allocate_idle";
       sourceAddress: string;
       vaultId: string;
@@ -263,6 +278,33 @@ function buildOperationForAction(action: TrussTxAction): xdr.Operation {
         nativeToScVal(BigInt(action.minSharesOut ?? "1"), { type: "i128" }),
         xdr.ScVal.scvU32(action.minOutBps ?? 9500)
       );
+
+    case "vault_prepare_exit": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(action.vaultId).call(
+        "prepare_exit",
+        new Address(action.outAsset).toScVal(),
+        nativeToScVal(BigInt(action.shares), { type: "i128" }),
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapAdapter).toScVal(),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        nativeToScVal(BigInt(action.minOut ?? "1"), { type: "i128" }),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
+
+    case "vault_rebalance_prepare": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(action.vaultId).call(
+        "rebalance_prepare",
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapAdapter).toScVal(),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
 
     case "vault_allocate_idle":
       return new Contract(action.vaultId).call(
