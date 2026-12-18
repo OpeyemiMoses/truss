@@ -1,5 +1,5 @@
-import { TrussDashboard } from "@/components/TrussDashboard";
+import { TrussLandingPage } from "@/components/landing/TrussLandingPage";
 
 export default function HomePage() {
-  return <TrussDashboard />;
+  return <TrussLandingPage />;
 }
