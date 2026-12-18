@@ -239,73 +239,85 @@ export function TrussLandingPage() {
          ==================================================================== */}
       <div ref={scrollRef} className="truss-scroll-viewport">
         {/* ==================================================================
-            BAND 1: SOFT MIST CENTERED HERO
+            BAND 1: SOFT MIST SPLIT HERO (LEFT HEADER + OPPOSITE MASCOTS)
            ================================================================== */}
         <section
           data-band-bg="#F4F5F9"
           data-band-theme="light"
-          className="bg-gradient-to-b from-[#F4F5F9] via-[#F1F3F8] to-[#EAECEF] pt-[128px] sm:pt-[148px] pb-0"
+          className="bg-gradient-to-b from-[#F4F5F9] via-[#F1F3F8] to-[#EAECEF] pt-[128px] sm:pt-[152px] pb-16 sm:pb-24"
         >
-          <div className="max-w-4xl mx-auto px-6 sm:px-8 text-center">
-            <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5 min-h-[18px]">
-              <WriteOnText text="STELLAR YIELD & LIQUIDITY" speedMs={32} startDelayMs={60} />
+          <div className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+            {/* Left: Editorial Headline, Copy & CTAs */}
+            <div className="lg:col-span-7 text-left">
+              <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5 min-h-[18px]">
+                <WriteOnText text="STELLAR YIELD & LIQUIDITY" speedMs={32} startDelayMs={60} />
+              </div>
+
+              <RiseIn delayMs={60} distancePx={26}>
+                <h1 className="text-[46px] sm:text-[62px] lg:text-[72px] font-extrabold tracking-[-0.04em] leading-[1.02] text-[#090A0D]">
+                  Your strategy.
+                  <br />
+                  Your liquidity.
+                </h1>
+              </RiseIn>
+
+              <RiseIn delayMs={150} distancePx={22}>
+                <p className="mt-6 max-w-lg text-[16px] sm:text-[18px] leading-[1.65] text-[#525560]">
+                  Combine Stellar yield venues into one personal vault, then borrow TRSS liquidity
+                  without selling or pausing your returns.
+                </p>
+              </RiseIn>
+
+              <RiseIn delayMs={230} distancePx={20}>
+                <div className="mt-9 flex flex-wrap items-center gap-6">
+                  <Link
+                    href="/app"
+                    className="truss-btn-primary inline-flex items-center gap-2.5 bg-[#090A0D] px-7 py-3.5 text-[14px] font-semibold text-white shadow-[0_14px_30px_-12px_rgba(9,10,13,0.42)] hover:bg-[#1E2028]"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>Launch TRUSS App</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection("how-it-works")}
+                    className="truss-btn-secondary px-2 py-2.5 text-[14px] font-semibold text-[#090A0D]"
+                  >
+                    <span>See how it works</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="mt-5 text-[12px] text-[#767A87]">
+                  Self-custodial on Stellar · Instant withdrawals · Live market pricing
+                </p>
+              </RiseIn>
             </div>
 
-            <RiseIn delayMs={60} distancePx={26}>
-              <h1 className="text-[46px] sm:text-[66px] md:text-[76px] font-extrabold tracking-[-0.04em] leading-[1.02] text-[#090A0D]">
-                Your strategy.
-                <br />
-                Your liquidity.
-              </h1>
-            </RiseIn>
-
-            <RiseIn delayMs={150} distancePx={22}>
-              <p className="mt-6 max-w-xl mx-auto text-[16px] sm:text-[18px] leading-[1.65] text-[#525560]">
-                Combine Stellar yield venues into one personal vault, then borrow TRSS liquidity
-                without selling or pausing your returns.
-              </p>
-            </RiseIn>
-
-            <RiseIn delayMs={230} distancePx={20}>
-              <div className="mt-9 flex flex-wrap items-center justify-center gap-6">
-                <Link
-                  href="/app"
-                  className="truss-btn-primary inline-flex items-center gap-2.5 bg-[#090A0D] px-7 py-3.5 text-[14px] font-semibold text-white shadow-[0_14px_30px_-12px_rgba(9,10,13,0.42)] hover:bg-[#1E2028]"
-                >
-                  <Wallet className="w-4 h-4" />
-                  <span>Launch TRUSS App</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToSection("how-it-works")}
-                  className="truss-btn-secondary px-2 py-2.5 text-[14px] font-semibold text-[#090A0D]"
-                >
-                  <span>See how it works</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <p className="mt-5 text-[12px] text-[#767A87]">
-                Self-custodial on Stellar · Instant withdrawals · Live market pricing
-              </p>
-            </RiseIn>
-
-            {/* Hero Trio of Monochrome Companion Mascots */}
-            <RiseIn delayMs={320} distancePx={30}>
-              <div className="mt-12 sm:mt-14 flex items-end justify-center -space-x-6 sm:-space-x-8 pb-8">
-                <div className="transform -rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
-                  <TrussMascot state="curious" tone="obsidian" size={148} />
+            {/* Right: Hero Trio of Monochrome Companion Mascots Opposite the Header */}
+            <div className="lg:col-span-5 flex items-center justify-center lg:justify-end">
+              <RiseIn delayMs={260} distancePx={28}>
+                <div className="relative flex items-end justify-center -space-x-7 sm:-space-x-8 py-4">
+                  <div
+                    className="pointer-events-none absolute -bottom-2 inset-x-4 h-12 rounded-full opacity-60 blur-2xl"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse at center, rgba(9,10,13,0.22) 0%, rgba(9,10,13,0) 72%)",
+                    }}
+                  />
+                  <div className="transform -rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
+                    <TrussMascot state="curious" tone="obsidian" size={150} />
+                  </div>
+                  <div className="relative z-10 transform transition-transform duration-300 hover:-translate-y-2">
+                    <TrussMascot state="idle" tone="silver" size={184} />
+                  </div>
+                  <div className="transform rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
+                    <TrussMascot state="celebrate" tone="titanium" size={150} />
+                  </div>
                 </div>
-                <div className="relative z-10 transform transition-transform duration-300 hover:-translate-y-2">
-                  <TrussMascot state="idle" tone="silver" size={176} />
-                </div>
-                <div className="transform rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
-                  <TrussMascot state="celebrate" tone="titanium" size={148} />
-                </div>
-              </div>
-            </RiseIn>
+              </RiseIn>
+            </div>
           </div>
         </section>
 
