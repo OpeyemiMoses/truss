@@ -59,6 +59,31 @@ export type TrussTxAction =
       minSharesOut?: string;
     }
   | {
+      type: "vault_deposit_and_convert";
+      sourceAddress: string;
+      vaultId: string;
+      asset: string;
+      amount: string;
+      minSharesOut?: string;
+      swapMinOuts?: string[];
+      deadlineSecondsFromNow?: number;
+    }
+  | {
+      type: "vault_deploy_all_idle";
+      sourceAddress: string;
+      vaultId: string;
+      minOutBps?: number;
+    }
+  | {
+      type: "vault_deposit_and_deploy_all";
+      sourceAddress: string;
+      vaultId: string;
+      asset: string;
+      amount: string;
+      minSharesOut?: string;
+      minOutBps?: number;
+    }
+  | {
       type: "vault_allocate_idle";
       sourceAddress: string;
       vaultId: string;
@@ -203,6 +228,40 @@ function buildOperationForAction(action: TrussTxAction): xdr.Operation {
         new Address(action.asset).toScVal(),
         nativeToScVal(BigInt(action.amount), { type: "i128" }),
         nativeToScVal(BigInt(action.minSharesOut ?? "1"), { type: "i128" })
+      );
+
+    case "vault_deposit_and_convert": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      const minOuts = (action.swapMinOuts ?? ["1"]).map((v) =>
+        nativeToScVal(BigInt(v), { type: "i128" })
+      );
+      return new Contract(action.vaultId).call(
+        "deposit_and_convert",
+        new Address(action.asset).toScVal(),
+        nativeToScVal(BigInt(action.amount), { type: "i128" }),
+        nativeToScVal(BigInt(action.minSharesOut ?? "1"), { type: "i128" }),
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapAdapter).toScVal(),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        xdr.ScVal.scvVec(minOuts),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
+
+    case "vault_deploy_all_idle":
+      return new Contract(action.vaultId).call(
+        "deploy_all_idle",
+        xdr.ScVal.scvU32(action.minOutBps ?? 9500)
+      );
+
+    case "vault_deposit_and_deploy_all":
+      return new Contract(action.vaultId).call(
+        "deposit_and_deploy_all",
+        new Address(action.asset).toScVal(),
+        nativeToScVal(BigInt(action.amount), { type: "i128" }),
+        nativeToScVal(BigInt(action.minSharesOut ?? "1"), { type: "i128" }),
+        xdr.ScVal.scvU32(action.minOutBps ?? 9500)
       );
 
     case "vault_allocate_idle":

@@ -890,6 +890,241 @@ impl TrussStrategyVaultContract {
         Ok(total_credited)
     }
 
+    /// Deposits `amount` of `asset`, mints shares, and automatically converts the target
+    /// slices for any non-matching allocation assets via Soroswap inside the vault.
+    pub fn deposit_and_convert(
+        env: Env,
+        asset: Address,
+        amount: i128,
+        min_shares_out: i128,
+        soroswap_adapter: Address,
+        router: Address,
+        swap_min_outs: Vec<i128>,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
+        let shares = Self::deposit(env.clone(), asset.clone(), amount, min_shares_out)?;
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+        let vault_addr = env.current_contract_address();
+
+        // Collect unique external target assets that differ from the deposit asset
+        let mut target_assets: Vec<Address> = Vec::new(&env);
+        let mut target_bps_list: Vec<u32> = Vec::new(&env);
+        for alloc in allocations.iter() {
+            if alloc.adapter == vault_addr || alloc.asset == asset {
+                continue;
+            }
+            let mut found_idx: Option<u32> = None;
+            for i in 0..target_assets.len() {
+                if target_assets.get(i).unwrap() == alloc.asset {
+                    found_idx = Some(i);
+                    break;
+                }
+            }
+            if let Some(idx) = found_idx {
+                let prev = target_bps_list.get(idx).unwrap();
+                target_bps_list.set(
+                    idx,
+                    prev.checked_add(alloc.target_bps)
+                        .ok_or(VaultError::MathOverflow)?,
+                );
+            } else {
+                target_assets.push_back(alloc.asset.clone());
+                target_bps_list.push_back(alloc.target_bps);
+            }
+        }
+
+        if !target_assets.is_empty() {
+            if !core.is_adapter_allowed(&soroswap_adapter) {
+                return Err(VaultError::UnsupportedAdapter);
+            }
+            let tok_in = token::Client::new(&env, &asset);
+            for i in 0..target_assets.len() {
+                let target_asset = target_assets.get(i).unwrap();
+                let target_bps = target_bps_list.get(i).unwrap();
+                let swap_in = mul_div_down(amount, i128::from(target_bps), i128::from(TOTAL_BPS))?;
+                if swap_in <= 0 {
+                    continue;
+                }
+                let min_out = if i < swap_min_outs.len() {
+                    swap_min_outs.get(i).unwrap()
+                } else {
+                    1
+                };
+                if min_out <= 0 {
+                    return Err(VaultError::InvalidAmount);
+                }
+
+                let mut path: Vec<Address> = Vec::new(&env);
+                path.push_back(asset.clone());
+                path.push_back(target_asset.clone());
+
+                tok_in.transfer(&vault_addr, &soroswap_adapter, &swap_in);
+                let received = SoroswapAdapterClient::new(&env, &soroswap_adapter).swap_exact_in(
+                    &router,
+                    &swap_in,
+                    &min_out,
+                    &path,
+                    &vault_addr,
+                    &deadline,
+                );
+                VaultSwapEvent {
+                    token_in: asset.clone(),
+                    token_out: target_asset,
+                    amount_in: swap_in,
+                    received,
+                }
+                .publish(&env);
+            }
+        }
+
+        extend_instance_ttl(&env);
+        Ok(shares)
+    }
+
+    /// Deploys all idle balances across every configured external yield venue in one transaction.
+    pub fn deploy_all_idle(env: Env, min_out_bps: u32) -> Result<i128, VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        let core_addr: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Core)
+            .ok_or(VaultError::NotInitialized)?;
+        let core = TrussCoreClient::new(&env, &core_addr);
+        if core.is_global_paused() {
+            return Err(VaultError::ProtocolPaused);
+        }
+        if min_out_bps > TOTAL_BPS {
+            return Err(VaultError::InvalidAmount);
+        }
+
+        let vault_addr = env.current_contract_address();
+        let allocations: Vec<AllocationTarget> = env
+            .storage()
+            .instance()
+            .get(&DataKey::Allocations)
+            .unwrap_or(Vec::new(&env));
+
+        let mut unique_assets: Vec<Address> = Vec::new(&env);
+        for alloc in allocations.iter() {
+            if alloc.adapter != vault_addr && !unique_assets.contains(&alloc.asset) {
+                unique_assets.push_back(alloc.asset.clone());
+            }
+        }
+
+        let mut grand_total_credited: i128 = 0;
+
+        for asset in unique_assets.iter() {
+            let tok = token::Client::new(&env, &asset);
+            let idle_total = tok.balance(&vault_addr);
+            if idle_total <= 0 {
+                continue;
+            }
+
+            let mut matching_indices: Vec<u32> = Vec::new(&env);
+            let mut total_matching_bps: u32 = 0;
+            for i in 0..allocations.len() {
+                let a = allocations.get(i).unwrap();
+                if a.asset == asset && a.adapter != vault_addr {
+                    if !core.is_adapter_allowed(&a.adapter) {
+                        return Err(VaultError::UnsupportedAdapter);
+                    }
+                    matching_indices.push_back(i);
+                    total_matching_bps = total_matching_bps
+                        .checked_add(a.target_bps)
+                        .ok_or(VaultError::MathOverflow)?;
+                }
+            }
+            if matching_indices.is_empty() || total_matching_bps == 0 {
+                continue;
+            }
+
+            let mut remaining = idle_total;
+            let mut asset_credited: i128 = 0;
+            let count = matching_indices.len();
+
+            for idx_pos in 0..count {
+                let alloc_idx = matching_indices.get(idx_pos).unwrap();
+                let alloc = allocations.get(alloc_idx).unwrap();
+                let slice = if idx_pos + 1 == count {
+                    remaining
+                } else {
+                    mul_div_down(
+                        idle_total,
+                        i128::from(alloc.target_bps),
+                        i128::from(total_matching_bps),
+                    )?
+                };
+                if slice <= 0 {
+                    continue;
+                }
+                remaining -= slice;
+
+                let min_out = mul_div_down(slice, i128::from(min_out_bps), i128::from(TOTAL_BPS))?;
+                tok.transfer(&vault_addr, &alloc.adapter, &slice);
+                let credited = YieldAdapterClient::new(&env, &alloc.adapter).deposit(
+                    &vault_addr,
+                    &alloc.venue,
+                    &alloc.asset,
+                    &slice,
+                    &min_out,
+                );
+                asset_credited = asset_credited
+                    .checked_add(credited)
+                    .ok_or(VaultError::MathOverflow)?;
+            }
+
+            grand_total_credited = grand_total_credited
+                .checked_add(asset_credited)
+                .ok_or(VaultError::MathOverflow)?;
+
+            VaultAllocateEvent {
+                asset,
+                idle_total,
+                total_credited: asset_credited,
+            }
+            .publish(&env);
+        }
+
+        if grand_total_credited <= 0 {
+            return Err(VaultError::InsufficientLiquidity);
+        }
+
+        extend_instance_ttl(&env);
+        Ok(grand_total_credited)
+    }
+
+    /// Single-transaction deposit and immediate multi-venue deployment for vaults whose
+    /// allocations match the deposit asset (no swap required).
+    pub fn deposit_and_deploy_all(
+        env: Env,
+        asset: Address,
+        amount: i128,
+        min_shares_out: i128,
+        min_out_bps: u32,
+    ) -> Result<i128, VaultError> {
+        let shares = Self::deposit(env.clone(), asset, amount, min_shares_out)?;
+        Self::deploy_all_idle(env, min_out_bps)?;
+        Ok(shares)
+    }
+
     /// Withdraws `amount` of underlying asset from an external allocation back into vault idle balance.
     pub fn withdraw_from_venue(
         env: Env,

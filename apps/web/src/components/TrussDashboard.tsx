@@ -226,6 +226,7 @@ export function TrussDashboard() {
   const [depositVaultId, setDepositVaultId] = useState("");
   const [depositAmountXlm, setDepositAmountXlm] = useState("50");
   const [redeemSharesInput, setRedeemSharesInput] = useState("10");
+  const [pendingDeployVaultId, setPendingDeployVaultId] = useState<string | null>(null);
 
   // Deployed Strategy Management editor state
   const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
@@ -465,6 +466,46 @@ export function TrussDashboard() {
     }
   }
 
+  async function buildSignSubmitStep(
+    payload: Record<string, unknown>,
+    stepPrefix: string
+  ): Promise<{ explorerUrl: string | null }> {
+    if (!walletAddress) {
+      throw new Error("Connect your Freighter wallet first.");
+    }
+    setTxMessage(`${stepPrefix}Preparing...`);
+    const buildRes = await fetch("/api/tx/build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const built = await buildRes.json();
+    if (!buildRes.ok) {
+      throw new Error(built.message || "Unable to prepare transaction.");
+    }
+
+    setTxMessage(`${stepPrefix}Approve in Freighter...`);
+    const signed = await signTransaction(built.unsignedXdr, {
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      address: walletAddress,
+    });
+    if (signed.error || !signed.signedTxXdr) {
+      throw new Error(signed.error || "Signature was cancelled in Freighter.");
+    }
+
+    setTxMessage(`${stepPrefix}Confirming on Stellar...`);
+    const submitRes = await fetch("/api/tx/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ signedXdr: signed.signedTxXdr }),
+    });
+    const submitted = await submitRes.json();
+    if (!submitRes.ok || submitted.status !== "SUCCESS") {
+      throw new Error(submitted.message || "Transaction did not confirm.");
+    }
+    return { explorerUrl: submitted.explorerUrl ?? null };
+  }
+
   async function executeWalletAction(
     payload: Record<string, unknown>,
     pendingLabel: string,
@@ -480,39 +521,10 @@ export function TrussDashboard() {
     setWalletError(null);
 
     try {
-      const buildRes = await fetch("/api/tx/build", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const built = await buildRes.json();
-      if (!buildRes.ok) {
-        throw new Error(built.message || "Unable to prepare transaction.");
-      }
-
-      setTxMessage("Waiting for your approval in Freighter...");
-      const signed = await signTransaction(built.unsignedXdr, {
-        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
-        address: walletAddress,
-      });
-      if (signed.error || !signed.signedTxXdr) {
-        throw new Error(signed.error || "Signature was cancelled in Freighter.");
-      }
-
-      setTxMessage("Confirming on Stellar...");
-      const submitRes = await fetch("/api/tx/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ signedXdr: signed.signedTxXdr }),
-      });
-      const submitted = await submitRes.json();
-      if (!submitRes.ok || submitted.status !== "SUCCESS") {
-        throw new Error(submitted.message || "Transaction did not confirm.");
-      }
-
+      const res = await buildSignSubmitStep(payload, "");
       setTxState("confirmed");
       setTxMessage(successLabel);
-      setTxExplorerUrl(submitted.explorerUrl ?? null);
+      setTxExplorerUrl(res.explorerUrl);
       await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
     } catch (err) {
       setTxState("error");
@@ -575,26 +587,213 @@ export function TrussDashboard() {
     );
   }
 
-  async function handleDeposit(vaultId: string) {
+  async function handleDeposit(vault: UserVaultItem) {
     if (!walletAddress) return;
-    const amt = Number(depositAmountXlm);
+    const rawInput = depositVaultId === vault.vaultId ? depositAmountXlm : "50";
+    const amt = Number(rawInput);
     if (!Number.isFinite(amt) || amt <= 0) {
       setTxState("error");
       setTxMessage("Enter a valid deposit amount.");
       return;
     }
-    await executeWalletAction(
-      {
-        type: "vault_deposit",
-        sourceAddress: walletAddress,
-        vaultId,
-        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
-        amount: BigInt(Math.round(amt * 1e7)).toString(),
-        minSharesOut: "1",
-      },
-      "Preparing deposit...",
-      `Deposited ${amt} XLM into your vault.`
+
+    const amountStroops = BigInt(Math.round(amt * 1e7));
+    const nonXlmPositions = vault.positions.filter(
+      (p) => p.assetId !== VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
     );
+    const xlmPositions = vault.positions.filter(
+      (p) => p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId && p.weightPct > 0
+    );
+    const needsConversion = nonXlmPositions.length > 0;
+
+    setTxState("busy");
+    setTxExplorerUrl(null);
+    setWalletError(null);
+    setPendingDeployVaultId(null);
+
+    try {
+      if (!needsConversion) {
+        // 100% XLM strategy: single-shot atomic deposit + deploy across all XLM venues
+        try {
+          const res = await buildSignSubmitStep(
+            {
+              type: "vault_deposit_and_deploy_all",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+              amount: amountStroops.toString(),
+              minSharesOut: "1",
+              minOutBps: 9000,
+            },
+            "Deploying: "
+          );
+          setTxState("confirmed");
+          setTxMessage(`Deposited ${amt} XLM and deployed across all venues.`);
+          setTxExplorerUrl(res.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+          return;
+        } catch (v2Err) {
+          // Graceful fallback if this is a legacy v1 vault deployed before the upgrade
+          if (/cancelled|canceled|declined|rejected/i.test(String(v2Err))) throw v2Err;
+          await buildSignSubmitStep(
+            {
+              type: "vault_deposit",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+              amount: amountStroops.toString(),
+              minSharesOut: "1",
+            },
+            "Step 1/2 (Deposit): "
+          );
+          const deployRes = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+              minOutBps: 9000,
+            },
+            "Step 2/2 (Deploy): "
+          );
+          setTxState("confirmed");
+          setTxMessage(`Deposited ${amt} XLM and deployed across all venues.`);
+          setTxExplorerUrl(deployRes.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+          return;
+        }
+      }
+
+      // Mixed-asset strategy (e.g. Blend USDC + Blend XLM + DeFindex XLM):
+      // Step 1/2: Deposit XLM + auto-convert non-XLM slices via Soroswap inside the vault
+      // Step 2/2: Deploy ALL converted & remaining assets across every venue in one shot
+      let usedV2 = true;
+      try {
+        await buildSignSubmitStep(
+          {
+            type: "vault_deposit_and_convert",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+            amount: amountStroops.toString(),
+            minSharesOut: "1",
+            swapMinOuts: ["1"],
+          },
+          "Step 1/2 (Convert & Deposit): "
+        );
+      } catch (v2Err) {
+        if (/cancelled|canceled|declined|rejected/i.test(String(v2Err))) throw v2Err;
+        usedV2 = false;
+        // Legacy v1 vault fallback: deposit -> swap USDC slice -> allocate USDC -> allocate XLM
+        await buildSignSubmitStep(
+          {
+            type: "vault_deposit",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+            amount: amountStroops.toString(),
+            minSharesOut: "1",
+          },
+          "Step 1/3 (Deposit): "
+        );
+        const nonXlmPct = nonXlmPositions.reduce((s, p) => s + p.weightPct, 0);
+        const swapIn = (amountStroops * BigInt(nonXlmPct)) / 100n;
+        if (swapIn > 0n) {
+          await buildSignSubmitStep(
+            {
+              type: "vault_swap_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              path: [VERIFIED_TESTNET_TOKENS.XLM.contractId, nonXlmPositions[0].assetId],
+              amountIn: swapIn.toString(),
+              amountOutMin: "1",
+            },
+            "Step 2/3 (Convert to USDC): "
+          );
+        }
+        let lastUrl: string | null = null;
+        const allocUsdc = await buildSignSubmitStep(
+          {
+            type: "vault_allocate_idle",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            asset: nonXlmPositions[0].assetId,
+            minOutBps: 9000,
+          },
+          "Step 3/3 (Deploy USDC): "
+        );
+        lastUrl = allocUsdc.explorerUrl;
+        if (xlmPositions.length > 0) {
+          const allocXlm = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+              minOutBps: 9000,
+            },
+            "Finalizing (Deploy XLM): "
+          );
+          lastUrl = allocXlm.explorerUrl;
+        }
+        setTxState("confirmed");
+        setTxMessage(`Deposited ${amt} XLM and routed across all venues.`);
+        setTxExplorerUrl(lastUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+        return;
+      }
+
+      if (usedV2) {
+        try {
+          const step2 = await buildSignSubmitStep(
+            {
+              type: "vault_deploy_all_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              minOutBps: 9000,
+            },
+            "Step 2/2 (Deploy to Venues): "
+          );
+          setTxState("confirmed");
+          setTxMessage(`Deposited ${amt} XLM and deployed across all venues.`);
+          setTxExplorerUrl(step2.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+        } catch (step2Err) {
+          setPendingDeployVaultId(vault.vaultId);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+          throw step2Err;
+        }
+      }
+    } catch (err) {
+      setTxState("error");
+      setTxMessage(formatFriendlyError(err, "vault_deposit"));
+    }
+  }
+
+  async function handleFinishPendingDeploy(vault: UserVaultItem) {
+    if (!walletAddress) return;
+    setTxState("busy");
+    setTxExplorerUrl(null);
+    setWalletError(null);
+    try {
+      const res = await buildSignSubmitStep(
+        {
+          type: "vault_deploy_all_idle",
+          sourceAddress: walletAddress,
+          vaultId: vault.vaultId,
+          minOutBps: 9000,
+        },
+        "Finishing deploy: "
+      );
+      setPendingDeployVaultId(null);
+      setTxState("confirmed");
+      setTxMessage(`Deployed converted balances across all venues in ${vault.name}.`);
+      setTxExplorerUrl(res.explorerUrl);
+      await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+    } catch (err) {
+      setTxState("error");
+      setTxMessage(formatFriendlyError(err, "vault_deploy_all_idle"));
+    }
   }
 
   async function handleRedeem(vault: UserVaultItem) {
@@ -723,21 +922,6 @@ export function TrussDashboard() {
       `Updated allocation weights on ${vault.name}.`
     );
     setEditingVaultId(null);
-  }
-
-  async function handleAllocateIdle(vault: UserVaultItem) {
-    if (!walletAddress) return;
-    await executeWalletAction(
-      {
-        type: "vault_allocate_idle",
-        sourceAddress: walletAddress,
-        vaultId: vault.vaultId,
-        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
-        minOutBps: 9500,
-      },
-      `Deploying idle XLM in ${vault.name} into yield venues...`,
-      `Allocated idle XLM across your configured venues in ${vault.name}.`
-    );
   }
 
   async function handleUnwindVenue(vault: UserVaultItem, allocIndex: number, deployedRaw: string) {
@@ -1457,8 +1641,9 @@ export function TrussDashboard() {
                             </div>
                             <button
                               type="button"
-                              onClick={() => handleDeposit(v.vaultId)}
-                              className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white shrink-0"
+                              onClick={() => handleDeposit(v)}
+                              disabled={txState === "busy"}
+                              className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white shrink-0 disabled:opacity-45"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               <span>Deposit</span>
@@ -1504,21 +1689,17 @@ export function TrussDashboard() {
                               Allocations
                             </span>
                             <div className="flex items-center gap-4">
-                              <div className="inline-flex items-center gap-1">
+                              {pendingDeployVaultId === v.vaultId && (
                                 <button
                                   type="button"
-                                  onClick={() => handleAllocateIdle(v)}
+                                  onClick={() => handleFinishPendingDeploy(v)}
                                   disabled={txState === "busy"}
                                   className="truss-underline text-[12px] font-semibold text-[#090A0D] disabled:opacity-40"
                                 >
                                   <Layers className="w-3.5 h-3.5" />
-                                  <span>Allocate Idle</span>
+                                  <span>Finish Deploy</span>
                                 </button>
-                                <InfoTip
-                                  align="right"
-                                  text="Routes idle XLM sitting in your vault into your configured Blend and DeFindex yield venues."
-                                />
-                              </div>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openVaultEditor(v)}
