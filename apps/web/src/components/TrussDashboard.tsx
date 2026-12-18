@@ -25,6 +25,7 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  Minus,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -220,6 +221,13 @@ function formatRatePct(value: number | null | undefined): string {
   })}%`;
 }
 
+function formatCompactUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) return "--";
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
+  return `$${value.toFixed(0)}`;
+}
+
 export function TrussDashboard() {
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
   const [marketData, setMarketData] = useState<LiveTestnetOverview | null>(null);
@@ -249,6 +257,7 @@ export function TrussDashboard() {
   const totalAllocationPct = blendUsdcPct + blendXlmPct + defindexXlmPct;
 
   // Deposit / Redeem quick inputs & per-vault Deposit/Withdraw tab state
+  const [selectedVaultId, setSelectedVaultId] = useState("");
   const [depositVaultId, setDepositVaultId] = useState("");
   const [depositAmountXlm, setDepositAmountXlm] = useState("50");
   const [redeemSharesInput, setRedeemSharesInput] = useState("10");
@@ -256,6 +265,13 @@ export function TrussDashboard() {
   const [vaultAssetChoice, setVaultAssetChoice] = useState<Record<string, "XLM" | "USDC">>({});
   const [convertedVaultIds, setConvertedVaultIds] = useState<Record<string, boolean>>({});
   const [exitPreparedVaultIds, setExitPreparedVaultIds] = useState<Record<string, boolean>>({});
+  const [depositSwapPreview, setDepositSwapPreview] = useState<{
+    inAmt: string;
+    inSym: string;
+    outAmt: string;
+    outSym: string;
+  } | null>(null);
+  const [loadingDepositPreview, setLoadingDepositPreview] = useState(false);
 
   // Deployed Strategy Management editor state
   const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
@@ -321,6 +337,50 @@ export function TrussDashboard() {
     "apy"
   );
 
+  // Portfolio-wide weighted blended APY across funded vaults
+  const portfolioBlendedApyPct = (() => {
+    const vaults = portfolio?.vaults ?? [];
+    let weightedSum = 0;
+    let totalWeightUsd = 0;
+    for (const v of vaults) {
+      const nav = Number(v.navUsd) || 0;
+      if (nav > 0.01 && v.estimatedApyPct !== null) {
+        weightedSum += nav * v.estimatedApyPct;
+        totalWeightUsd += nav;
+      }
+    }
+    return totalWeightUsd > 0 ? Number((weightedSum / totalWeightUsd).toFixed(2)) : null;
+  })();
+
+  const activeStrategyVault =
+    portfolio?.vaults.find((v) => v.vaultId === selectedVaultId) ?? portfolio?.vaults[0] ?? null;
+
+  // Toggle a venue with + / - in the Strategy Builder and auto-rebalance weights to 100%
+  function toggleBuilderVenue(key: "blendUsdc" | "blendXlm" | "defindexXlm") {
+    const next = {
+      blendUsdc: blendUsdcPct > 0,
+      blendXlm: blendXlmPct > 0,
+      defindexXlm: defindexXlmPct > 0,
+    };
+    next[key] = !next[key];
+    const activeKeys = (Object.keys(next) as Array<keyof typeof next>).filter((k) => next[k]);
+    if (activeKeys.length === 0) return; // keep at least 1 active venue
+    const base = Math.floor(100 / activeKeys.length);
+    let rem = 100 - base * activeKeys.length;
+    const weights: Record<keyof typeof next, number> = {
+      blendUsdc: 0,
+      blendXlm: 0,
+      defindexXlm: 0,
+    };
+    for (const k of activeKeys) {
+      weights[k] = base + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem -= 1;
+    }
+    setBlendUsdcInput(String(weights.blendUsdc));
+    setBlendXlmInput(String(weights.blendXlm));
+    setDefindexXlmInput(String(weights.defindexXlm));
+  }
+
   // Borrow / Repay / Reserve Redeem state
   const [borrowVaultId, setBorrowVaultId] = useState("");
   const [borrowMode, setBorrowMode] = useState<"borrow" | "repay" | "reserve">("borrow");
@@ -366,6 +426,9 @@ export function TrussDashboard() {
       setWalletError(null);
       setPortfolio(data);
       if (data.vaults.length > 0) {
+        setSelectedVaultId((prev) =>
+          prev && data.vaults.some((v) => v.vaultId === prev) ? prev : data.vaults[0].vaultId
+        );
         setDepositVaultId((prev) => prev || data.vaults[0].vaultId);
         setBorrowVaultId((prev) => prev || data.vaults[0].vaultId);
       }
@@ -435,6 +498,85 @@ export function TrussDashboard() {
 
     return () => clearTimeout(timer);
   }, [activeTab, swapInKey, swapOutKey, swapAmount]);
+
+  // Live Soroswap conversion preview inside the active Strategy Vault's Deposit panel
+  useEffect(() => {
+    if (activeTab !== "vaults" || !activeStrategyVault) {
+      setDepositSwapPreview(null);
+      return;
+    }
+    const mode = vaultActionTab[activeStrategyVault.vaultId] ?? "deposit";
+    if (mode !== "deposit") {
+      setDepositSwapPreview(null);
+      return;
+    }
+    const supportsUsdc = activeStrategyVault.positions.some(
+      (p) => p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
+    );
+    const inSym =
+      supportsUsdc && vaultAssetChoice[activeStrategyVault.vaultId] === "USDC" ? "USDC" : "XLM";
+    const inAssetId =
+      inSym === "USDC"
+        ? VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
+        : VERIFIED_TESTNET_TOKENS.XLM.contractId;
+    const otherLegs = activeStrategyVault.positions.filter(
+      (p) => p.assetId !== inAssetId && p.weightPct > 0
+    );
+    if (otherLegs.length === 0) {
+      setDepositSwapPreview(null);
+      return;
+    }
+    const amt = Number(
+      depositVaultId === activeStrategyVault.vaultId ? depositAmountXlm : "50"
+    );
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setDepositSwapPreview(null);
+      return;
+    }
+    const otherPct = otherLegs.reduce((s, p) => s + p.weightPct, 0);
+    const swapInNum = (amt * otherPct) / 100;
+    if (swapInNum <= 0) {
+      setDepositSwapPreview(null);
+      return;
+    }
+    const outAssetId = otherLegs[0].assetId;
+    const outSym = otherLegs[0].asset;
+
+    const timer = setTimeout(async () => {
+      setLoadingDepositPreview(true);
+      try {
+        const rawIn = BigInt(Math.round(swapInNum * 1e7)).toString();
+        const res = await fetch(
+          `/api/swap-quote?tokenIn=${inAssetId}&tokenOut=${outAssetId}&amountIn=${rawIn}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const q = (await res.json()) as SwapQuoteData;
+          setDepositSwapPreview({
+            inAmt: swapInNum.toFixed(2),
+            inSym,
+            outAmt: (Number(q.expectedAmountOut) / 1e7).toFixed(2),
+            outSym,
+          });
+        } else {
+          setDepositSwapPreview(null);
+        }
+      } catch {
+        setDepositSwapPreview(null);
+      } finally {
+        setLoadingDepositPreview(false);
+      }
+    }, 320);
+
+    return () => clearTimeout(timer);
+  }, [
+    activeTab,
+    activeStrategyVault,
+    vaultActionTab,
+    vaultAssetChoice,
+    depositVaultId,
+    depositAmountXlm,
+  ]);
 
   async function handleConnectWallet() {
     setWalletError(null);
@@ -1526,9 +1668,11 @@ export function TrussDashboard() {
                       num: walletAddress ? Number(portfolio?.summary.totalVaultNavUsd ?? 0) : 0,
                       prefix: "$",
                       sub:
-                        walletAddress && Number(portfolio?.summary.totalEstMonthlyUsd ?? 0) > 0
-                          ? `+$${portfolio?.summary.totalEstMonthlyUsd}/mo`
-                          : null,
+                        walletAddress && portfolioBlendedApyPct !== null
+                          ? `${formatRatePct(portfolioBlendedApyPct)} APY · +$${portfolio?.summary.totalEstMonthlyUsd ?? "0.00"}/mo`
+                          : walletAddress && Number(portfolio?.summary.totalEstMonthlyUsd ?? 0) > 0
+                            ? `+$${portfolio?.summary.totalEstMonthlyUsd}/mo`
+                            : null,
                       tip:
                         walletAddress && portfolio
                           ? `Earning: $${portfolio.summary.totalEarningUsd ?? "0.00"} · Idle: $${portfolio.summary.totalIdleUsd ?? "0.00"}`
@@ -1545,11 +1689,11 @@ export function TrussDashboard() {
                       tip: null,
                     },
                     {
-                      label: "Wallet TRSS",
+                      label: "TRUSS Dollar",
                       num: walletAddress ? Number(portfolio?.balances.trss ?? 0) : 0,
                       prefix: "",
-                      sub: null,
-                      tip: null,
+                      sub: "TRSS wallet",
+                      tip: "TRUSS Dollar (TRSS): borrow against your earning vaults while keeping your yield active.",
                     },
                     {
                       label: "Borrowed TRSS",
@@ -1698,11 +1842,12 @@ export function TrussDashboard() {
                             APY
                           </th>
                           <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
-                            Util.
+                            TVL
                           </th>
                           <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
-                            Collateral
+                            Util.
                           </th>
+                          <th className="pb-3 pl-3 font-medium text-right whitespace-nowrap" />
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.05]">
@@ -1719,40 +1864,65 @@ export function TrussDashboard() {
                                 <div className="ml-auto h-4 w-16 rounded bg-black/[0.08] animate-pulse" />
                               </td>
                               <td className="py-3.5 pl-4 text-right">
-                                <div className="ml-auto h-4 w-12 rounded bg-black/[0.06] animate-pulse" />
+                                <div className="ml-auto h-4 w-14 rounded bg-black/[0.06] animate-pulse" />
                               </td>
                               <td className="py-3.5 pl-4 text-right">
                                 <div className="ml-auto h-4 w-10 rounded bg-black/[0.06] animate-pulse" />
                               </td>
+                              <td className="py-3.5 pl-3 text-right" />
                             </tr>
                           ))}
-                        {(marketData?.blendReserves ?? []).map((r) => (
-                          <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
-                            <td className="py-3.5 pr-3">
-                              <div className="flex items-center gap-2.5">
-                                <ProtocolLogo protocol="blend" size={26} />
-                                <span className="font-bold text-[#090A0D]">Blend · {r.symbol}</span>
-                                <InfoTip
-                                  align="left"
-                                  text={`Borrower interest paid on Blend V2 ${r.symbol} pool (${formatRatePct(r.supplyAprPct)} base APR).`}
+                        {(marketData?.blendReserves ?? []).map((r) => {
+                          const canAdd = r.tokenKey === "BLEND_USDC" || r.tokenKey === "XLM";
+                          return (
+                            <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
+                              <td className="py-3.5 pr-3">
+                                <div className="flex items-center gap-2.5">
+                                  <ProtocolLogo protocol="blend" size={26} />
+                                  <span className="font-bold text-[#090A0D]">
+                                    Blend · {r.symbol}
+                                  </span>
+                                  <InfoTip
+                                    align="left"
+                                    text={`Borrower interest paid on Blend V2 ${r.symbol} pool (${formatRatePct(r.supplyAprPct)} base APR · ${(r.collateralFactorBps / 100).toFixed(0)}% collateral factor).`}
+                                  />
+                                </div>
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
+                                {formatRatePct(r.supplyApyPct)}
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
+                                {formatCompactUsd(r.tvlUsd)}
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
+                                <AnimatedNumber
+                                  value={r.utilizationBps / 100}
+                                  decimals={1}
+                                  suffix="%"
                                 />
-                              </div>
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
-                              {formatRatePct(r.supplyApyPct)}
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
-                              <AnimatedNumber
-                                value={r.utilizationBps / 100}
-                                decimals={1}
-                                suffix="%"
-                              />
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
-                              {(r.collateralFactorBps / 100).toFixed(0)}%
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+                              <td className="py-3.5 pl-3 text-right">
+                                {canAdd && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (r.tokenKey === "BLEND_USDC" && blendUsdcPct === 0) {
+                                        toggleBuilderVenue("blendUsdc");
+                                      } else if (r.tokenKey === "XLM" && blendXlmPct === 0) {
+                                        toggleBuilderVenue("blendXlm");
+                                      }
+                                      setActiveTab("vaults");
+                                    }}
+                                    title={`Add Blend ${r.symbol} to strategy`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-black/[0.12] bg-white text-[#090A0D] hover:bg-[#090A0D] hover:text-white transition-colors"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                         {marketData && (
                           <tr className="hover:bg-[#FAFAFC]">
                             <td className="py-3.5 pr-3">
@@ -1761,18 +1931,31 @@ export function TrussDashboard() {
                                 <span className="font-bold text-[#090A0D]">DeFindex · XLM</span>
                                 <InfoTip
                                   align="left"
-                                  text={`Auto-compounded Blend XLM lending via DeFindex (${formatRatePct(liveDefindexXlmApr)} base APR).`}
+                                  text={`Auto-compounded Blend XLM lending via DeFindex (${formatRatePct(liveDefindexXlmApr)} base APR · instant withdrawals).`}
                                 />
                               </div>
                             </td>
                             <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
                               {formatRatePct(liveDefindexXlmApy)}
                             </td>
+                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
+                              Auto
+                            </td>
                             <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
                               Active
                             </td>
-                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
-                              Instant
+                            <td className="py-3.5 pl-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (defindexXlmPct === 0) toggleBuilderVenue("defindexXlm");
+                                  setActiveTab("vaults");
+                                }}
+                                title="Add DeFindex XLM to strategy"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-black/[0.12] bg-white text-[#090A0D] hover:bg-[#090A0D] hover:text-white transition-colors"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
                             </td>
                           </tr>
                         )}
@@ -1784,11 +1967,15 @@ export function TrussDashboard() {
                 {/* Right: Live TRSS Liquidity & Stability Reserves */}
                 <div className="lg:col-span-5 truss-card-light rounded-[22px] p-7 space-y-5">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                       <Coins className="w-4 h-4 text-[#090A0D]" />
                       <h2 className="text-[16px] font-bold text-[#090A0D]">
-                        TRSS Liquidity &amp; Reserves
+                        TRUSS Dollar (TRSS)
                       </h2>
+                      <InfoTip
+                        align="left"
+                        text="Overcollateralized protocol dollar backed by your earning strategy vaults and stability reserves."
+                      />
                     </div>
                     <button
                       type="button"
@@ -1868,7 +2055,7 @@ export function TrussDashboard() {
               {/* Left: Your Owned Vaults Only */}
               <div className="lg:col-span-7 space-y-5">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-[20px] font-bold text-[#090A0D]">Your Strategy Vaults</h2>
+                  <h2 className="text-[20px] font-bold text-[#090A0D]">My Strategies</h2>
                   {walletAddress && (
                     <button
                       type="button"
@@ -1930,7 +2117,67 @@ export function TrussDashboard() {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {portfolio!.vaults.map((v) => {
+                    {/* Compact Scannable My Strategies List */}
+                    <div className="truss-card-light rounded-[20px] overflow-hidden">
+                      <div className="grid grid-cols-[1fr_auto_auto_auto] gap-4 px-5 py-3 border-b border-black/[0.06] text-[11px] uppercase tracking-wider text-[#767A87]">
+                        <span>Strategy</span>
+                        <span className="text-right">APY</span>
+                        <span className="text-right">Position</span>
+                        <span className="text-right">Debt</span>
+                      </div>
+                      <div className="divide-y divide-black/[0.05]">
+                        {portfolio!.vaults.map((item) => {
+                          const isSelected = activeStrategyVault?.vaultId === item.vaultId;
+                          return (
+                            <button
+                              key={item.vaultId}
+                              type="button"
+                              onClick={() => {
+                                setSelectedVaultId(item.vaultId);
+                                setDepositVaultId(item.vaultId);
+                                setEditingVaultId(null);
+                              }}
+                              className={`w-full text-left grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-5 py-3.5 transition-colors ${
+                                isSelected
+                                  ? "bg-[#F4F5F8]"
+                                  : "bg-white hover:bg-[#FAFAFC]"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={`h-2 w-2 rounded-[3px] shrink-0 ${
+                                    isSelected ? "bg-[#090A0D]" : "bg-black/15"
+                                  }`}
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-[13.5px] font-bold text-[#090A0D] truncate">
+                                    {item.name}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-[#767A87]">
+                                    {item.symbol}
+                                    {item.needsRebalance ? " · Rebalance" : ""}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right font-mono text-[13px] font-bold text-[#090A0D] whitespace-nowrap">
+                                {formatRatePct(item.estimatedApyPct)}
+                              </div>
+                              <div className="text-right font-mono text-[13px] font-bold text-[#090A0D] whitespace-nowrap">
+                                ${item.navUsd}
+                              </div>
+                              <div className="text-right font-mono text-[12px] text-[#646875] whitespace-nowrap">
+                                {item.debtTrss} TRSS
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Selected Strategy Detail Manager */}
+                    {(() => {
+                      const v = activeStrategyVault;
+                      if (!v) return null;
                       const mode = vaultActionTab[v.vaultId] ?? "deposit";
                       const supportsUsdc = v.positions.some(
                         (p) => p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
@@ -1960,8 +2207,21 @@ export function TrussDashboard() {
                           {/* Vault Header with Pixel-Aligned Est. APY and Value */}
                           <div className="flex flex-wrap items-center justify-between gap-4">
                             <div>
-                              <div className="text-[16px] font-bold text-[#090A0D] leading-snug">
-                                {v.name}
+                              <div className="flex items-center gap-3">
+                                <div className="text-[16px] font-bold text-[#090A0D] leading-snug">
+                                  {v.name}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBorrowVaultId(v.vaultId);
+                                    setActiveTab("borrow");
+                                  }}
+                                  className="truss-underline text-[11.5px] font-semibold text-[#525560] hover:text-[#090A0D]"
+                                >
+                                  <span>Borrow TRSS</span>
+                                  <ArrowRight className="w-3 h-3" />
+                                </button>
                               </div>
                               <div className="text-[12.5px] text-[#646875] mt-0.5">
                                 {v.symbol} · ${v.sharePriceUsd}
@@ -2125,6 +2385,26 @@ export function TrussDashboard() {
                                   </span>
                                 </div>
                               </div>
+
+                              {/* Live Auto-Conversion Preview inside Step 1 */}
+                              {needsDepositConversion && (
+                                <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
+                                  <div className="flex items-center gap-2 text-[#525560]">
+                                    <ProtocolLogo protocol="soroswap" size={20} />
+                                    <span>Auto-convert</span>
+                                  </div>
+                                  {loadingDepositPreview ? (
+                                    <div className="h-3.5 w-32 rounded bg-black/[0.08] animate-pulse" />
+                                  ) : depositSwapPreview ? (
+                                    <span className="font-mono font-semibold text-[#090A0D]">
+                                      {depositSwapPreview.inAmt} {depositSwapPreview.inSym} -&gt;{" "}
+                                      {depositSwapPreview.outAmt} {depositSwapPreview.outSym}
+                                    </span>
+                                  ) : (
+                                    <span className="font-mono text-[#767A87]">Live quote ready</span>
+                                  )}
+                                </div>
+                              )}
 
                               {/* 2-Step Convert & Deposit | Deploy to Venues Action Bar */}
                               {needsDepositConversion ? (
@@ -2476,24 +2756,28 @@ export function TrussDashboard() {
                         </div>
                       </div>
                       );
-                    })}
+                    })()}
                   </div>
                 )}
               </div>
 
-              {/* Right: Strategy Composer Card */}
+              {/* Right: Explore Venues (+ Picker) & Strategy Builder */}
               <div className="lg:col-span-5">
                 <form
                   onSubmit={handleCreateVault}
-                  className="truss-card-light rounded-[22px] p-7 space-y-6"
+                  className="truss-card-light rounded-[22px] p-7 space-y-5"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
                       <h3 className="text-[17px] font-bold text-[#090A0D]">
-                        Create Strategy Vault
+                        Strategy Builder
                       </h3>
                     </div>
+                    <InfoTip
+                      align="right"
+                      text="Pick Stellar yield venues with +, set weights to 100%, and deploy your personal strategy vault."
+                    />
                   </div>
 
                   {/* Live Projected Blended APY Summary Strip */}
@@ -2503,7 +2787,7 @@ export function TrussDashboard() {
                       <InfoTip
                         surface="dark"
                         align="left"
-                        text={`Live weighted APY from Stellar pools${composerProjectedApr !== null ? ` (${formatRatePct(composerProjectedApr)} base APR)` : ""}. Updates as you adjust weights.`}
+                        text={`Live weighted APY from Stellar pools${composerProjectedApr !== null ? ` (${formatRatePct(composerProjectedApr)} base APR)` : ""}. Updates as you pick venues or adjust weights.`}
                       />
                     </div>
                     <div className="text-right font-mono shrink-0">
@@ -2517,8 +2801,8 @@ export function TrussDashboard() {
                     </div>
                   </div>
 
-                  {/* Quick Strategy Presets (Hover Info Icon instead of paragraph) */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-black/[0.06] pb-4 text-[12px]">
+                  {/* Quick Strategy Presets */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-black/[0.06] pb-3.5 text-[12px]">
                     {STRATEGY_PRESETS.map((preset) => (
                       <div key={preset.symbol} className="inline-flex items-center gap-1">
                         <button
@@ -2545,30 +2829,30 @@ export function TrussDashboard() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <label className="space-y-1.5 text-[12px] font-medium text-[#525560]">
-                      <span>Vault Name</span>
+                    <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                      <div>Strategy Name</div>
                       <input
                         type="text"
                         value={vaultName}
                         onChange={(e) => setVaultName(e.target.value)}
-                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
                       />
-                    </label>
-                    <label className="space-y-1.5 text-[12px] font-medium text-[#525560]">
-                      <span>Symbol</span>
+                    </div>
+                    <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                      <div>Symbol</div>
                       <input
                         type="text"
                         maxLength={8}
                         value={vaultSymbol}
                         onChange={(e) => setVaultSymbol(e.target.value)}
-                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
                       />
-                    </label>
+                    </div>
                   </div>
 
                   {/* Visual Monochrome Allocation Bar */}
                   <div className="space-y-2">
-                    <div className="h-2.5 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
+                    <div className="h-2 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
                       <div
                         style={{
                           width: `${Math.min(100, blendUsdcPct)}%`,
@@ -2595,7 +2879,7 @@ export function TrussDashboard() {
                       />
                     </div>
                     <div className="flex items-center justify-between text-[11.5px] font-mono">
-                      <span className="text-[#767A87]">Target Allocation Total</span>
+                      <span className="text-[#767A87]">Allocation</span>
                       <span
                         className={
                           totalAllocationPct === 100
@@ -2608,13 +2892,16 @@ export function TrussDashboard() {
                     </div>
                   </div>
 
-                  {/* Direct Percentage Number Text Inputs with Live APY, Info Tooltip & Protocol Logos */}
+                  {/* Interactive + / - Yield Venue Picker & Weight Inputs */}
                   <div className="space-y-2.5">
                     {[
                       {
+                        key: "blendUsdc" as const,
                         label: "Blend · USDC",
                         protocolKey: "blend" as ProtocolKey,
                         apy: liveBlendUsdcApy,
+                        tvl: formatCompactUsd(liveBlendUsdcReserve?.tvlUsd),
+                        active: blendUsdcPct > 0,
                         tip:
                           liveBlendUsdcUtil !== null
                             ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% utilized, ${formatRatePct(liveBlendUsdcApr)} base APR).`
@@ -2627,9 +2914,12 @@ export function TrussDashboard() {
                         },
                       },
                       {
+                        key: "blendXlm" as const,
                         label: "Blend · XLM",
                         protocolKey: "blend" as ProtocolKey,
                         apy: liveBlendXlmApy,
+                        tvl: formatCompactUsd(liveBlendXlmReserve?.tvlUsd),
+                        active: blendXlmPct > 0,
                         tip:
                           liveBlendXlmUtil !== null
                             ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% utilized, ${formatRatePct(liveBlendXlmApr)} base APR).`
@@ -2642,9 +2932,12 @@ export function TrussDashboard() {
                         },
                       },
                       {
+                        key: "defindexXlm" as const,
                         label: "DeFindex · XLM",
                         protocolKey: "defindex" as ProtocolKey,
                         apy: liveDefindexXlmApy,
+                        tvl: "Auto",
+                        active: defindexXlmPct > 0,
                         tip: `Auto-compounded Blend XLM lending via DeFindex Vault (${formatRatePct(liveDefindexXlmApr)} base APR).`,
                         value: defindexXlmInput,
                         onChange: (v: string) => setDefindexXlmInput(v),
@@ -2656,23 +2949,43 @@ export function TrussDashboard() {
                     ].map((row) => (
                       <div
                         key={row.label}
-                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                        className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                          row.active
+                            ? "bg-[#F8F9FB] border-black/[0.12]"
+                            : "bg-white border-black/[0.06] opacity-75"
+                        }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <ProtocolLogo protocol={row.protocolKey} size={28} />
+                          <button
+                            type="button"
+                            onClick={() => toggleBuilderVenue(row.key)}
+                            title={row.active ? `Remove ${row.label}` : `Add ${row.label}`}
+                            className={`h-7 w-7 shrink-0 rounded-[8px] flex items-center justify-center border transition-colors ${
+                              row.active
+                                ? "bg-[#090A0D] border-[#090A0D] text-white"
+                                : "bg-white border-black/[0.14] text-[#090A0D] hover:bg-[#090A0D] hover:text-white"
+                            }`}
+                          >
+                            {row.active ? (
+                              <Minus className="w-3.5 h-3.5" />
+                            ) : (
+                              <Plus className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <ProtocolLogo protocol={row.protocolKey} size={26} />
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[12.5px] font-semibold text-[#090A0D]">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[12.5px] font-semibold text-[#090A0D] truncate">
                                 {row.label}
                               </span>
                               <InfoTip align="left" text={row.tip} />
                             </div>
                             <div className="text-[11px] font-mono text-[#646875]">
-                              {formatRatePct(row.apy)} APY
+                              {formatRatePct(row.apy)} · {row.tvl}
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={row.onFillRemaining}
@@ -2689,9 +3002,9 @@ export function TrussDashboard() {
                               step={1}
                               value={row.value}
                               onChange={(e) => row.onChange(e.target.value)}
-                              className="w-20 rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-7 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                              className="w-[70px] rounded-[10px] border border-black/[0.12] bg-white pl-2.5 pr-6 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
                             />
-                            <span className="pointer-events-none absolute right-2.5 text-[12px] font-mono text-[#767A87]">
+                            <span className="pointer-events-none absolute right-2 text-[12px] font-mono text-[#767A87]">
                               %
                             </span>
                           </div>
@@ -2725,7 +3038,13 @@ export function TrussDashboard() {
           {activeTab === "borrow" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
               <div className="lg:col-span-6 space-y-5">
-                <h2 className="text-[20px] font-bold text-[#090A0D]">Your Collateral Positions</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[20px] font-bold text-[#090A0D]">TRUSS Dollar (TRSS)</h2>
+                  <InfoTip
+                    align="left"
+                    text="Lock your earning strategy shares to borrow TRUSS Dollar (TRSS) without pausing your yield."
+                  />
+                </div>
                 {!walletAddress || (portfolio?.vaults.length ?? 0) === 0 ? (
                   <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
                     <TrussMascot

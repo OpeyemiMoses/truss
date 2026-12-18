@@ -35,6 +35,8 @@ export interface LiveBlendReserveSnapshot {
   dSupply: string;
   bRate: string;
   dRate: string;
+  totalSuppliedRaw: string;
+  tvlUsd?: number;
   utilizationBps: number;
   collateralFactorBps: number;
   borrowAprPct: number;
@@ -291,6 +293,7 @@ export async function fetchLiveBlendReserves(
         dSupply: dSupply.toString(),
         bRate: bRate.toString(),
         dRate: dRate.toString(),
+        totalSuppliedRaw: totalSupplied.toString(),
         utilizationBps,
         collateralFactorBps,
         borrowAprPct: Number((borrowApr * 100).toFixed(2)),
@@ -667,6 +670,20 @@ export async function fetchLiveTestnetOverview(
     fetchLiveDeployedVaultSnapshot(rpcUrl).catch(() => null),
   ]);
 
+  const oracleBySymbol = new Map(oracles.map((o) => [o.symbol.toUpperCase(), Number(o.priceUsd)]));
+  const enrichedReserves = blendReserves.map((r) => {
+    const symMap: Record<string, string> = {
+      XLM: "XLM",
+      USDC: "USDC",
+      WETH: "ETH",
+      WBTC: "BTC",
+    };
+    const price = oracleBySymbol.get(symMap[r.symbol.toUpperCase()] ?? r.symbol.toUpperCase()) ?? 0;
+    const suppliedTokens = Number(r.totalSuppliedRaw) / 1e7;
+    const tvlUsd = Number.isFinite(suppliedTokens * price) ? Number((suppliedTokens * price).toFixed(2)) : 0;
+    return { ...r, tvlUsd };
+  });
+
   const trssProtocol = await fetchLiveTrssProtocolSnapshot(rpcUrl, oracles).catch(() => null);
 
   return {
@@ -676,7 +693,7 @@ export async function fetchLiveTestnetOverview(
     latestLedger: health.latestLedger,
     latestLedgerCloseTime: Number(health.latestLedgerCloseTime ?? Math.floor(Date.now() / 1000)),
     oracles,
-    blendReserves,
+    blendReserves: enrichedReserves,
     soroswapPairs,
     deployedVault,
     trssProtocol,

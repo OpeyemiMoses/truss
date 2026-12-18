@@ -263,8 +263,8 @@ export function TrussLandingPage() {
 
               <RiseIn delayMs={150} distancePx={22}>
                 <p className="mt-6 max-w-lg text-[16px] sm:text-[18px] leading-[1.65] text-[#525560]">
-                  Combine Stellar yield venues into one personal vault, then borrow TRSS liquidity
-                  without selling or pausing your returns.
+                  Combine Stellar yield vaults into one personal strategy manager, then farm your
+                  best yield and stay liquid with TRUSS Dollar (TRSS).
                 </p>
               </RiseIn>
 
@@ -693,18 +693,19 @@ export function TrussLandingPage() {
             <div className="lg:col-span-5 space-y-6">
               <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
                 <Coins className="w-3.5 h-3.5 text-[#090A0D]" />
-                <span>TRSS Liquidity</span>
+                <span>TRUSS Dollar (TRSS)</span>
               </div>
 
               <h2 className="text-[36px] sm:text-[46px] font-extrabold tracking-[-0.03em] leading-[1.08] text-[#090A0D]">
-                Pair live yield.
+                Farm your best yield.
                 <br />
-                With instant liquidity.
+                Stay liquid in TRSS.
               </h2>
 
               <p className="text-[15px] leading-relaxed text-[#525560]">
                 Stop choosing between earning yield and holding spendable balance. Lock your
-                vault shares and draw TRSS backed by overcollateralized reserves.
+                earning strategy shares and borrow TRUSS Dollar (TRSS) backed by overcollateralized
+                reserves.
               </p>
 
               <div className="pt-2 space-y-3">
@@ -712,11 +713,11 @@ export function TrussLandingPage() {
                   href="/app"
                   className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-6 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028]"
                 >
-                  <span>Explore TRSS Borrowing</span>
+                  <span>Borrow TRUSS Dollar</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <p className="text-[12px] text-[#767A87]">
-                  Supported by dedicated XLM and USDC stability reserves.
+                  Backed by earning vault shares and XLM/USDC stability reserves.
                 </p>
               </div>
             </div>
@@ -727,7 +728,7 @@ export function TrussLandingPage() {
                   <div className="inline-flex items-center gap-2.5">
                     <TrussMark size={22} surface="light" />
                     <span className="text-[13px] font-bold text-[#090A0D]">
-                      TRSS Liquidity Engine
+                      TRUSS Dollar (TRSS)
                     </span>
                   </div>
                   <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#525560]">
@@ -738,7 +739,7 @@ export function TrussLandingPage() {
 
                 <p className="text-[24px] sm:text-[31px] font-bold tracking-[-0.025em] leading-[1.24] text-[#090A0D] min-h-[112px]">
                   <WriteOnText
-                    text="Your strategy shares keep compounding across Stellar while backing flexible dollar-targeted liquidity."
+                    text="Your strategy shares keep compounding across Stellar while backing flexible TRUSS Dollar liquidity."
                     speedMs={18}
                     startDelayMs={120}
                   />
