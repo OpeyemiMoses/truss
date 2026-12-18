@@ -1401,7 +1401,7 @@ export function TrussLandingPage() {
               </div>
 
               {/* Column 2: Product */}
-              <div className="lg:col-span-3 space-y-3.5">
+              <div className="lg:col-span-2 space-y-3.5">
                 <div className="text-[12.5px] font-bold text-[#090A0D]">Product</div>
                 <ul className="space-y-2.5 text-[13px] text-[#646875]">
                   <li>
@@ -1431,10 +1431,28 @@ export function TrussLandingPage() {
                 </ul>
               </div>
 
-              {/* Column 3: Documentation */}
-              <div className="lg:col-span-3 space-y-3.5">
+              {/* Column 3: Resources */}
+              <div className="lg:col-span-2 space-y-3.5">
                 <div className="text-[12.5px] font-bold text-[#090A0D]">Resources</div>
                 <ul className="space-y-2.5 text-[13px] text-[#646875]">
+                  <li>
+                    <Link href="/docs" className="truss-underline hover:text-[#090A0D]">
+                      Documentation
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/guide" className="truss-underline hover:text-[#090A0D]">
+                      User Guide
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/docs#testnet-pools"
+                      className="truss-underline hover:text-[#090A0D]"
+                    >
+                      Testnet Pools
+                    </Link>
+                  </li>
                   <li>
                     <a
                       href="https://github.com/OpeyemiMoses/truss"
@@ -1445,40 +1463,32 @@ export function TrussLandingPage() {
                       GitHub Repository
                     </a>
                   </li>
+                </ul>
+              </div>
+
+              {/* Column 4: Legal */}
+              <div className="lg:col-span-2 space-y-3.5">
+                <div className="text-[12.5px] font-bold text-[#090A0D]">Legal</div>
+                <ul className="space-y-2.5 text-[13px] text-[#646875]">
                   <li>
-                    <a
-                      href="https://github.com/OpeyemiMoses/truss/blob/main/docs/security/THREAT_MODEL.md"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truss-underline hover:text-[#090A0D]"
-                    >
-                      Security Model
-                    </a>
+                    <Link href="/privacy" className="truss-underline hover:text-[#090A0D]">
+                      Privacy Policy
+                    </Link>
                   </li>
                   <li>
-                    <a
-                      href="https://github.com/OpeyemiMoses/truss/blob/main/docs/decisions/ARCHITECTURE_DECISIONS.md"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truss-underline hover:text-[#090A0D]"
-                    >
-                      Architecture Notes
-                    </a>
+                    <Link href="/policy" className="truss-underline hover:text-[#090A0D]">
+                      Protocol Policy
+                    </Link>
                   </li>
                   <li>
-                    <a
-                      href="https://github.com/OpeyemiMoses/truss/blob/main/docs/integrations/TESTNET_INTEGRATIONS.md"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="truss-underline hover:text-[#090A0D]"
-                    >
-                      Protocol Integrations
-                    </a>
+                    <Link href="/disclaimer" className="truss-underline hover:text-[#090A0D]">
+                      Risk Disclaimer
+                    </Link>
                   </li>
                 </ul>
               </div>
 
-              {/* Column 4: Ecosystem */}
+              {/* Column 5: Ecosystem */}
               <div className="lg:col-span-2 space-y-3.5">
                 <div className="text-[12.5px] font-bold text-[#090A0D]">Ecosystem</div>
                 <ul className="space-y-2.5 text-[13px] text-[#646875]">
