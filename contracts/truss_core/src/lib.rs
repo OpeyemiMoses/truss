@@ -1,6 +1,57 @@
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, symbol_short, Address, Env, Symbol};
+use soroban_sdk::{contract, contracterror, contractevent, contractimpl, contracttype, Address, Env, Symbol};
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreInitEvent {
+    pub admin: Address,
+    pub guardian: Address,
+    pub oracle: Address,
+    pub max_staleness_secs: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreStalenessEvent {
+    pub max_staleness_secs: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreAssetEvent {
+    pub asset: Address,
+    pub reflector_symbol: Symbol,
+    pub enabled: bool,
+    pub decimals: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreAdapterEvent {
+    pub adapter: Address,
+    pub protocol_id: Symbol,
+    pub instant_withdrawal: bool,
+    pub collateral_eligible: bool,
+    pub enabled: bool,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreRiskEvent {
+    pub class_id: u32,
+    pub max_ltv_bps: u32,
+    pub liquidation_threshold_bps: u32,
+    pub debt_ceiling: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CorePauseEvent {
+    pub caller: Address,
+    pub global_paused: bool,
+    pub borrow_paused: bool,
+}
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280; // ~1 day
 const INSTANCE_TTL_EXTEND_TO: u32 = 518_400; // ~30 days
@@ -106,10 +157,13 @@ impl TrussCoreContract {
         env.storage().instance().set(&DataKey::BorrowPaused, &false);
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("core"), symbol_short!("init")),
-            (admin, guardian, reflector_oracle, max_staleness_secs),
-        );
+        CoreInitEvent {
+            admin,
+            guardian,
+            oracle: reflector_oracle,
+            max_staleness_secs,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -122,10 +176,7 @@ impl TrussCoreContract {
             .instance()
             .set(&DataKey::MaxStalenessSecs, &max_staleness_secs);
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("core"), symbol_short!("stale")),
-            max_staleness_secs,
-        );
+        CoreStalenessEvent { max_staleness_secs }.publish(&env);
         Ok(())
     }
 
@@ -145,8 +196,13 @@ impl TrussCoreContract {
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
-        env.events()
-            .publish((symbol_short!("core"), symbol_short!("asset")), cfg);
+        CoreAssetEvent {
+            asset: cfg.asset,
+            reflector_symbol: cfg.reflector_symbol,
+            enabled: cfg.enabled,
+            decimals: cfg.decimals,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -162,8 +218,14 @@ impl TrussCoreContract {
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
-        env.events()
-            .publish((symbol_short!("core"), symbol_short!("adapter")), cfg);
+        CoreAdapterEvent {
+            adapter: cfg.adapter,
+            protocol_id: cfg.protocol_id,
+            instant_withdrawal: cfg.instant_withdrawal,
+            collateral_eligible: cfg.collateral_eligible,
+            enabled: cfg.enabled,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -202,10 +264,13 @@ impl TrussCoreContract {
         env.storage().persistent().set(&key, &cfg);
         extend_persistent_ttl(&env, &key);
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("core"), symbol_short!("risk")),
-            (class_id, cfg),
-        );
+        CoreRiskEvent {
+            class_id,
+            max_ltv_bps: cfg.max_ltv_bps,
+            liquidation_threshold_bps: cfg.liquidation_threshold_bps,
+            debt_ceiling: cfg.debt_ceiling,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -252,10 +317,12 @@ impl TrussCoreContract {
             return Err(CoreError::Unauthorized);
         }
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("core"), symbol_short!("pause")),
-            (caller, global_paused, borrow_paused),
-        );
+        CorePauseEvent {
+            caller,
+            global_paused,
+            borrow_paused,
+        }
+        .publish(&env);
         Ok(())
     }
 

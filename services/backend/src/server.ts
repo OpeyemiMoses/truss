@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import {
@@ -21,6 +22,8 @@ import {
 import { contractIdSchema, stellarAddressSchema, strategyConfigSchema } from "@truss/schemas";
 import { SorobanTestnetEventIndexer } from "./indexer.js";
 import { fetchProtocolRiskMonitorStatus } from "./monitor.js";
+import { LiveSnapshotWorker } from "./snapshot-worker.js";
+import { TrussStorage } from "./storage.js";
 
 const config = assertTestnetConfig({
   network: process.env.STELLAR_NETWORK ?? STELLAR_TESTNET_NETWORK,
@@ -30,7 +33,9 @@ const config = assertTestnetConfig({
     process.env.NEXT_PUBLIC_STELLAR_EXPLORER_BASE_URL ?? DEFAULT_TESTNET_EXPLORER_BASE_URL,
 });
 
-const indexer = new SorobanTestnetEventIndexer(config.rpcUrl, config.explorerBaseUrl);
+const storage = new TrussStorage();
+const indexer = new SorobanTestnetEventIndexer(config.rpcUrl, storage, config.explorerBaseUrl);
+const snapshotWorker = new LiveSnapshotWorker(config.rpcUrl, storage);
 
 const app = Fastify({ logger: true });
 
@@ -39,7 +44,11 @@ await app.register(cors, {
 });
 
 app.get("/health", async () => {
-  const net = await assertTestnetRpc(config.rpcUrl);
+  const [net, checkpoint, storageStats] = await Promise.all([
+    assertTestnetRpc(config.rpcUrl),
+    indexer.getCheckpoint(),
+    storage.getStats(),
+  ]);
   return {
     status: "ok",
     network: config.network,
@@ -47,7 +56,9 @@ app.get("/health", async () => {
     protocolVersion: net.protocolVersion,
     rpcUrl: config.rpcUrl,
     zeroMocks: true,
-    indexer: indexer.getCheckpoint(),
+    storage: storageStats,
+    indexer: checkpoint,
+    snapshots: snapshotWorker.getStatus(),
   };
 });
 
@@ -82,7 +93,11 @@ app.get<{ Params: { address: string } }>(
       return reply.code(400).send({ error: "INVALID_ADDRESS", issues: parsed.error.issues });
     }
     try {
-      return await fetchWalletPortfolio(parsed.data, config.rpcUrl);
+      const portfolio = await fetchWalletPortfolio(parsed.data, config.rpcUrl);
+      for (const v of portfolio.vaults) {
+        snapshotWorker.trackVault(v.vault.vaultContractId);
+      }
+      return portfolio;
     } catch (err) {
       app.log.error(err);
       return reply.code(502).send({
@@ -152,12 +167,13 @@ app.get<{ Querystring: { limit?: string; refresh?: string } }>(
   async (request, reply) => {
     const limit = request.query.limit ? Number(request.query.limit) : 50;
     try {
-      if (request.query.refresh === "true" || indexer.getCheckpoint().lastIndexedLedger === 0) {
+      const cp = await indexer.getCheckpoint();
+      if (request.query.refresh === "true" || cp.lastIndexedLedger === 0) {
         await indexer.pollOnce();
       }
       return {
-        checkpoint: indexer.getCheckpoint(),
-        events: indexer.getEvents(limit),
+        checkpoint: await indexer.getCheckpoint(),
+        events: await indexer.getEvents(limit),
       };
     } catch (err) {
       app.log.error(err);
@@ -180,6 +196,61 @@ app.get("/api/v1/monitor/status", async (_request, reply) => {
     });
   }
 });
+
+app.post("/api/v1/snapshots/capture", async (_request, reply) => {
+  try {
+    const res = await snapshotWorker.captureOnce();
+    return { ok: true, ...res };
+  } catch (err) {
+    app.log.error(err);
+    return reply.code(502).send({
+      error: "SNAPSHOT_CAPTURE_FAILED",
+      message: err instanceof Error ? err.message : "Failed to capture live Testnet snapshots",
+    });
+  }
+});
+
+app.get<{ Params: { vaultId: string }; Querystring: { limit?: string } }>(
+  "/api/v1/analytics/nav-history/:vaultId",
+  async (request, reply) => {
+    const parsed = contractIdSchema.safeParse(request.params.vaultId);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "INVALID_VAULT_ID", issues: parsed.error.issues });
+    }
+    const limit = request.query.limit ? Number(request.query.limit) : 100;
+    const snapshots = await storage.listNavSnapshots(parsed.data, limit);
+    return {
+      vaultContractId: parsed.data,
+      count: snapshots.length,
+      snapshots,
+    };
+  }
+);
+
+app.get<{ Params: { symbol: string }; Querystring: { limit?: string } }>(
+  "/api/v1/analytics/oracle-history/:symbol",
+  async (request) => {
+    const limit = request.query.limit ? Number(request.query.limit) : 100;
+    const snapshots = await storage.listOracleSnapshots(request.params.symbol, limit);
+    return {
+      symbol: request.params.symbol.toUpperCase(),
+      count: snapshots.length,
+      snapshots,
+    };
+  }
+);
+
+app.get<{ Querystring: { owner?: string; limit?: string } }>(
+  "/api/v1/transactions",
+  async (request) => {
+    const limit = request.query.limit ? Number(request.query.limit) : 50;
+    const records = await storage.listTxRecords(request.query.owner, limit);
+    return {
+      count: records.length,
+      transactions: records,
+    };
+  }
+);
 
 app.post("/api/v1/strategies/validate", async (request, reply) => {
   const parsed = strategyConfigSchema.safeParse(request.body);
@@ -204,8 +275,60 @@ app.post<{ Body: TrussTxAction }>("/api/v1/tx/build", async (request, reply) => 
         message: "Body must include valid TRUSS action type and sourceAddress",
       });
     }
-    const built = await buildSimulatedTestnetTx(action, config.rpcUrl);
-    return built;
+
+    const txRecordId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const vaultId = "vaultId" in action ? action.vaultId : null;
+
+    await storage.upsertTxRecord({
+      id: txRecordId,
+      actionType: action.type,
+      ownerAddress: action.sourceAddress,
+      vaultContractId: vaultId,
+      state: "CREATED",
+      estimatedFeeStroops: null,
+      txHash: null,
+      explorerUrl: null,
+      ledgerSequence: null,
+      errorMessage: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    try {
+      const built = await buildSimulatedTestnetTx(action, config.rpcUrl);
+      await storage.upsertTxRecord({
+        id: txRecordId,
+        actionType: action.type,
+        ownerAddress: action.sourceAddress,
+        vaultContractId: vaultId,
+        state: "AWAITING_SIGNATURE",
+        estimatedFeeStroops: built.estimatedFeeStroops,
+        txHash: null,
+        explorerUrl: null,
+        ledgerSequence: null,
+        errorMessage: null,
+        createdAt: nowIso,
+        updatedAt: new Date().toISOString(),
+      });
+      return { txRecordId, ...built };
+    } catch (simErr) {
+      await storage.upsertTxRecord({
+        id: txRecordId,
+        actionType: action.type,
+        ownerAddress: action.sourceAddress,
+        vaultContractId: vaultId,
+        state: "FAILED",
+        estimatedFeeStroops: null,
+        txHash: null,
+        explorerUrl: null,
+        ledgerSequence: null,
+        errorMessage: simErr instanceof Error ? simErr.message : "Simulation failed",
+        createdAt: nowIso,
+        updatedAt: new Date().toISOString(),
+      });
+      throw simErr;
+    }
   } catch (err) {
     app.log.error(err);
     return reply.code(400).send({
@@ -215,27 +338,61 @@ app.post<{ Body: TrussTxAction }>("/api/v1/tx/build", async (request, reply) => 
   }
 });
 
-app.post<{ Body: { signedXdr?: string } }>("/api/v1/tx/submit", async (request, reply) => {
-  const signedXdr = request.body?.signedXdr;
-  if (!signedXdr) {
-    return reply.code(400).send({
-      error: "MISSING_SIGNED_XDR",
-      message: "Body must include signedXdr",
-    });
+app.post<{ Body: { signedXdr?: string; txRecordId?: string } }>(
+  "/api/v1/tx/submit",
+  async (request, reply) => {
+    const signedXdr = request.body?.signedXdr;
+    const txRecordId = request.body?.txRecordId;
+    if (!signedXdr) {
+      return reply.code(400).send({
+        error: "MISSING_SIGNED_XDR",
+        message: "Body must include signedXdr",
+      });
+    }
+
+    const existing = txRecordId ? await storage.getTxRecord(txRecordId) : null;
+    if (existing) {
+      await storage.upsertTxRecord({
+        ...existing,
+        state: "SUBMITTED",
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    try {
+      const result = await submitSignedTestnetTx(signedXdr, config.rpcUrl, config.explorerBaseUrl);
+      if (existing) {
+        await storage.upsertTxRecord({
+          ...existing,
+          state: result.status === "SUCCESS" ? "CONFIRMED" : "FAILED",
+          txHash: result.txHash,
+          explorerUrl: result.explorerUrl,
+          ledgerSequence: result.ledger,
+          errorMessage: result.status === "FAILED" ? "On-chain transaction failed" : null,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      // Refresh indexer & snapshots after confirmed submission
+      void indexer.pollOnce().catch(() => {});
+      void snapshotWorker.captureOnce().catch(() => {});
+      return { txRecordId: txRecordId ?? null, ...result };
+    } catch (err) {
+      if (existing) {
+        await storage.upsertTxRecord({
+          ...existing,
+          state: "FAILED",
+          errorMessage: err instanceof Error ? err.message : "Submission failed",
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      app.log.error(err);
+      return reply.code(400).send({
+        error: "TX_SUBMIT_FAILED",
+        message: err instanceof Error ? err.message : "Failed to submit signed Testnet tx",
+      });
+    }
   }
-  try {
-    const result = await submitSignedTestnetTx(signedXdr, config.rpcUrl, config.explorerBaseUrl);
-    // Refresh indexer after confirmed submission
-    void indexer.pollOnce().catch(() => {});
-    return result;
-  } catch (err) {
-    app.log.error(err);
-    return reply.code(400).send({
-      error: "TX_SUBMIT_FAILED",
-      message: err instanceof Error ? err.message : "Failed to submit signed Testnet tx",
-    });
-  }
-});
+);
 
 const port = Number(process.env.PORT ?? 4000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -243,17 +400,33 @@ const host = process.env.HOST ?? "0.0.0.0";
 async function start() {
   // Fail closed at startup if configured RPC is not Stellar Testnet.
   const net = await assertTestnetRpc(config.rpcUrl);
+  await storage.init(process.env.DATABASE_URL);
   app.log.info(
-    { network: config.network, protocolVersion: net.protocolVersion },
-    "Verified Stellar Testnet RPC on startup"
+    {
+      network: config.network,
+      protocolVersion: net.protocolVersion,
+      storageMode: storage.getMode(),
+    },
+    "Verified Stellar Testnet RPC and initialized durable storage"
   );
 
-  // Initial live event poll + periodic 30s background poll
+  // Initial live event poll & live NAV/Oracle snapshot capture
   await indexer.pollOnce().catch((err) => app.log.warn(err, "Initial event poll warning"));
-  const interval = setInterval(() => {
+  await snapshotWorker
+    .captureOnce()
+    .catch((err) => app.log.warn(err, "Initial snapshot capture warning"));
+
+  const eventTimer = setInterval(() => {
     void indexer.pollOnce().catch((err) => app.log.warn(err, "Background event poll warning"));
   }, 30_000);
-  interval.unref();
+  eventTimer.unref();
+
+  const snapTimer = setInterval(() => {
+    void snapshotWorker
+      .captureOnce()
+      .catch((err) => app.log.warn(err, "Background snapshot capture warning"));
+  }, 60_000);
+  snapTimer.unref();
 
   await app.listen({ port, host });
 }

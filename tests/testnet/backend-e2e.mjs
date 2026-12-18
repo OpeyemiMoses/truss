@@ -151,8 +151,9 @@ async function main() {
     });
     assert.equal(built.network, "TESTNET");
     assert.ok(built.unsignedXdr.length > 50);
+    assert.ok(built.txRecordId, "Expected durable txRecordId from /tx/build");
     console.log(
-      `   OK /tx/build -> estimatedFee=${built.estimatedFeeStroops} stroops, simSharesOut=${built.simulatedReturnValue}`
+      `   OK /tx/build -> txRecordId=${built.txRecordId}, estimatedFee=${built.estimatedFeeStroops} stroops, simSharesOut=${built.simulatedReturnValue}`
     );
 
     // Sign unsigned XDR locally (same exact step Freighter performs in browser) and submit via /tx/submit
@@ -160,10 +161,33 @@ async function main() {
     tx.sign(deployer);
     const submitted = await postJson("/api/v1/tx/submit", {
       signedXdr: tx.toXDR(),
+      txRecordId: built.txRecordId,
     });
     assert.equal(submitted.status, "SUCCESS");
     console.log(
       `   OK /tx/submit -> CONFIRMED ledger=${submitted.ledger}, tx=${submitted.txHash}, explorer=${submitted.explorerUrl}`
+    );
+
+    console.log("8. Testing durable transaction state machine & live historical NAV/Oracle snapshots...");
+    const txHistory = await getJson(`/api/v1/transactions?owner=${ownerAddr}&limit=10`);
+    const foundRecord = txHistory.transactions.find((r) => r.id === built.txRecordId);
+    assert.ok(foundRecord, "Expected built txRecordId in /api/v1/transactions");
+    assert.equal(foundRecord.state, "CONFIRMED");
+    assert.equal(foundRecord.txHash, submitted.txHash);
+    console.log(`   OK /transactions -> verified durable state=CONFIRMED for ${foundRecord.id}`);
+
+    const cap = await postJson("/api/v1/snapshots/capture", {});
+    assert.ok(cap.vaultsCaptured >= 2);
+    assert.ok(cap.oraclesCaptured >= 4);
+
+    const navHist = await getJson(
+      `/api/v1/analytics/nav-history/${DEPLOYED_TRUSS_TESTNET_CONTRACTS.demoStrategyVault}`
+    );
+    assert.ok(navHist.count >= 1, "Expected >=1 live captured NAV snapshot");
+    const oracleHist = await getJson("/api/v1/analytics/oracle-history/XLM");
+    assert.ok(oracleHist.count >= 1, "Expected >=1 live captured Reflector XLM snapshot");
+    console.log(
+      `   OK /analytics -> navSnapshots=${navHist.count} (latest=$${navHist.snapshots[navHist.snapshots.length - 1].navUsdFormatted}), xlmOracleSnapshots=${oracleHist.count}`
     );
 
     console.log("\nALL LIVE BACKEND + ENGINE E2E CHECKS PASSED ON STELLAR TESTNET!");

@@ -24,3 +24,4 @@ test_snapshots/
 .DS_Store
 .turbo/
 coverage/
+services/backend/.data/

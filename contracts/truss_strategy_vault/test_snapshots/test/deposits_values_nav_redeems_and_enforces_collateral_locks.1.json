@@ -1569,25 +1569,42 @@
           "v0": {
             "topics": [
               {
-                "symbol": "vault"
-              },
-              {
-                "symbol": "redeem"
+                "symbol": "vault_redeem_event"
               }
             ],
             "data": {
-              "vec": [
+              "map": [
                 {
-                  "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+                  "key": {
+                    "symbol": "caller"
+                  },
+                  "val": {
+                    "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+                  }
                 },
                 {
-                  "i128": "500000000"
+                  "key": {
+                    "symbol": "out_amount"
+                  },
+                  "val": {
+                    "i128": "500000000"
+                  }
                 },
                 {
-                  "address": "CDS3FDGQ4JA2V3F26Y4BMWWJEC5TT26RJBN7KIQKUMVO2MAOCMDTSZ7A"
+                  "key": {
+                    "symbol": "out_asset"
+                  },
+                  "val": {
+                    "address": "CDS3FDGQ4JA2V3F26Y4BMWWJEC5TT26RJBN7KIQKUMVO2MAOCMDTSZ7A"
+                  }
                 },
                 {
-                  "i128": "500000000"
+                  "key": {
+                    "symbol": "shares"
+                  },
+                  "val": {
+                    "i128": "500000000"
+                  }
                 }
               ]
             }

@@ -1,9 +1,70 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, token,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
     Address, Env, String, Symbol, Vec,
 };
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultDepositEvent {
+    pub owner: Address,
+    pub asset: Address,
+    pub amount: i128,
+    pub shares: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultRedeemEvent {
+    pub caller: Address,
+    pub shares: i128,
+    pub out_asset: Address,
+    pub out_amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultDeployEvent {
+    pub alloc_index: u32,
+    pub venue: Address,
+    pub asset: Address,
+    pub amount: i128,
+    pub credited: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultAllocateEvent {
+    pub asset: Address,
+    pub idle_total: i128,
+    pub total_credited: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultUnwindEvent {
+    pub alloc_index: u32,
+    pub venue: Address,
+    pub asset: Address,
+    pub received: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSwapEvent {
+    pub token_in: Address,
+    pub token_out: Address,
+    pub amount_in: i128,
+    pub received: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultAllocationsUpdatedEvent {
+    pub owner: Address,
+    pub count: u32,
+}
 
 pub const TOTAL_BPS: u32 = 10_000;
 pub const SHARE_DECIMALS: u32 = 7;
@@ -514,10 +575,13 @@ impl TrussStrategyVaultContract {
             .set(&DataKey::TotalShares, &new_supply);
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("deposit")),
-            (owner, asset, amount, shares),
-        );
+        VaultDepositEvent {
+            owner,
+            asset,
+            amount,
+            shares,
+        }
+        .publish(&env);
         Ok(shares)
     }
 
@@ -644,10 +708,13 @@ impl TrussStrategyVaultContract {
 
         token_client.transfer(&vault_addr, &caller, &final_out);
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("redeem")),
-            (caller, shares, out_asset, final_out),
-        );
+        VaultRedeemEvent {
+            caller,
+            shares,
+            out_asset,
+            out_amount: final_out,
+        }
+        .publish(&env);
         Ok(final_out)
     }
 
@@ -709,10 +776,14 @@ impl TrussStrategyVaultContract {
         );
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("deploy")),
-            (alloc_index, alloc.venue, alloc.asset, amount, credited),
-        );
+        VaultDeployEvent {
+            alloc_index,
+            venue: alloc.venue,
+            asset: alloc.asset,
+            amount,
+            credited,
+        }
+        .publish(&env);
         Ok(credited)
     }
 
@@ -810,10 +881,12 @@ impl TrussStrategyVaultContract {
         }
 
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("alloc")),
-            (asset, idle_total, total_credited),
-        );
+        VaultAllocateEvent {
+            asset,
+            idle_total,
+            total_credited,
+        }
+        .publish(&env);
         Ok(total_credited)
     }
 
@@ -864,10 +937,13 @@ impl TrussStrategyVaultContract {
             &min_out,
         );
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("unwind")),
-            (alloc_index, alloc.venue, alloc.asset, received),
-        );
+        VaultUnwindEvent {
+            alloc_index,
+            venue: alloc.venue,
+            asset: alloc.asset,
+            received,
+        }
+        .publish(&env);
         Ok(received)
     }
 
@@ -932,10 +1008,13 @@ impl TrussStrategyVaultContract {
         );
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("swap")),
-            (token_in, token_out, amount_in, received),
-        );
+        VaultSwapEvent {
+            token_in,
+            token_out,
+            amount_in,
+            received,
+        }
+        .publish(&env);
         Ok(received)
     }
 
@@ -996,10 +1075,11 @@ impl TrussStrategyVaultContract {
             .instance()
             .set(&DataKey::Allocations, &allocations);
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("vault"), symbol_short!("allocs")),
-            (owner, allocations.len()),
-        );
+        VaultAllocationsUpdatedEvent {
+            owner,
+            count: allocations.len(),
+        }
+        .publish(&env);
         Ok(())
     }
 

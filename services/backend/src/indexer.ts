@@ -5,6 +5,7 @@ import {
   DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   buildTestnetExplorerTxUrl,
 } from "@truss/stellar";
+import type { TrussStorage } from "./storage.js";
 
 export interface IndexedTrussEvent {
   id: string;
@@ -32,20 +33,23 @@ function serializeBigInts(val: unknown): unknown {
 }
 
 /**
- * Live Stellar Testnet Soroban Event Indexer.
- * Polls `getEvents` directly from Stellar Testnet RPC with idempotent deduplication
- * and ledger checkpointing. Never fabricates events.
+ * Live Stellar Testnet Soroban Event Indexer backed by TrussStorage
+ * (PostgreSQL or local durable store) with idempotent ledger checkpointing.
  */
 export class SorobanTestnetEventIndexer {
   private readonly server: Server;
+  private readonly storage: TrussStorage;
   private readonly explorerBaseUrl: string;
-  private readonly eventsById = new Map<string, IndexedTrussEvent>();
-  private lastIndexedLedger: number = 0;
   private lastPollAt: string | null = null;
   private readonly contractLabels: Map<string, string>;
 
-  constructor(rpcUrl: string, explorerBaseUrl: string = DEFAULT_TESTNET_EXPLORER_BASE_URL) {
+  constructor(
+    rpcUrl: string,
+    storage: TrussStorage,
+    explorerBaseUrl: string = DEFAULT_TESTNET_EXPLORER_BASE_URL
+  ) {
     this.server = new Server(rpcUrl);
+    this.storage = storage;
     this.explorerBaseUrl = explorerBaseUrl;
     this.contractLabels = new Map<string, string>([
       [DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCore, "truss_core"],
@@ -57,30 +61,35 @@ export class SorobanTestnetEventIndexer {
     ]);
   }
 
-  public getCheckpoint(): { lastIndexedLedger: number; totalEvents: number; lastPollAt: string | null } {
+  public async getCheckpoint(): Promise<{
+    lastIndexedLedger: number;
+    totalEvents: number;
+    lastPollAt: string | null;
+  }> {
+    const [lastIndexedLedger, totalEvents] = await Promise.all([
+      this.storage.getLastIndexedLedger(),
+      this.storage.countEvents(),
+    ]);
     return {
-      lastIndexedLedger: this.lastIndexedLedger,
-      totalEvents: this.eventsById.size,
+      lastIndexedLedger,
+      totalEvents,
       lastPollAt: this.lastPollAt,
     };
   }
 
-  public getEvents(limit: number = 50): IndexedTrussEvent[] {
-    const all = Array.from(this.eventsById.values()).sort((a, b) => {
-      if (b.ledger !== a.ledger) return b.ledger - a.ledger;
-      return b.id.localeCompare(a.id);
-    });
-    return all.slice(0, Math.max(1, Math.min(200, limit)));
+  public async getEvents(limit: number = 50): Promise<IndexedTrussEvent[]> {
+    return this.storage.listEvents(limit);
   }
 
   public async pollOnce(lookbackLedgers: number = 2500): Promise<number> {
     const health = await this.server.getHealth();
     const latestLedger = health.latestLedger;
     const oldestLedger = health.oldestLedger ?? Math.max(1, latestLedger - 5000);
+    const savedLedger = await this.storage.getLastIndexedLedger();
 
     const startLedger =
-      this.lastIndexedLedger > 0
-        ? Math.max(oldestLedger, this.lastIndexedLedger + 1)
+      savedLedger > 0
+        ? Math.max(oldestLedger, savedLedger + 1)
         : Math.max(oldestLedger, latestLedger - lookbackLedgers);
 
     if (startLedger > latestLedger) {
@@ -100,9 +109,8 @@ export class SorobanTestnetEventIndexer {
       limit: 100,
     });
 
-    let added = 0;
+    const decoded: IndexedTrussEvent[] = [];
     for (const ev of response.events ?? []) {
-      if (this.eventsById.has(ev.id)) continue;
       const cid = ev.contractId ? ev.contractId.toString() : "unknown";
       const decodedTopics = (ev.topic ?? []).map((t) => {
         try {
@@ -118,7 +126,7 @@ export class SorobanTestnetEventIndexer {
         decodedValue = null;
       }
 
-      this.eventsById.set(ev.id, {
+      decoded.push({
         id: ev.id,
         ledger: ev.ledger,
         ledgerClosedAt: ev.ledgerClosedAt,
@@ -129,10 +137,10 @@ export class SorobanTestnetEventIndexer {
         topics: decodedTopics,
         value: decodedValue,
       });
-      added++;
     }
 
-    this.lastIndexedLedger = latestLedger;
+    const added = await this.storage.saveEvents(decoded);
+    await this.storage.setLastIndexedLedger(latestLedger);
     this.lastPollAt = new Date().toISOString();
     return added;
   }

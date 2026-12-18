@@ -1,9 +1,79 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, token,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, token,
     Address, Env, Symbol,
 };
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpLockEvent {
+    pub owner: Address,
+    pub vault: Address,
+    pub shares: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpBorrowEvent {
+    pub owner: Address,
+    pub vault: Address,
+    pub trss_amount: i128,
+    pub total_debt: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpRepayEvent {
+    pub payer: Address,
+    pub owner: Address,
+    pub vault: Address,
+    pub amount_repaid: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpReleaseEvent {
+    pub owner: Address,
+    pub vault: Address,
+    pub shares: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpBadDebtEvent {
+    pub borrower: Address,
+    pub vault: Address,
+    pub bad_debt: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpLiquidateEvent {
+    pub liquidator: Address,
+    pub borrower: Address,
+    pub vault: Address,
+    pub repaid: i128,
+    pub seized_shares: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpFundReserveEvent {
+    pub funder: Address,
+    pub asset: Address,
+    pub amount: i128,
+    pub new_balance: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CdpRedeemReserveEvent {
+    pub holder: Address,
+    pub trss_burned: i128,
+    pub out_asset: Address,
+    pub out_amount: i128,
+}
 
 pub const BPS_SCALE: i128 = 10_000;
 pub const HF_SCALE: i128 = 10_000_000; // 1.0 = 10_000_000
@@ -375,10 +445,12 @@ impl TrssCdpContract {
         vault_client.set_locked_shares(&total_locked);
         extend_instance_ttl(env);
 
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("lock")),
-            (owner.clone(), vault.clone(), shares),
-        );
+        CdpLockEvent {
+            owner: owner.clone(),
+            vault: vault.clone(),
+            shares,
+        }
+        .publish(env);
         Ok(pos)
     }
 
@@ -445,10 +517,13 @@ impl TrssCdpContract {
         let trss_addr = Self::trss_addr(env)?;
         TrssTokenClient::new(env, &trss_addr).mint(owner, &trss_amount);
 
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("borrow")),
-            (owner.clone(), vault.clone(), trss_amount, new_total_debt),
-        );
+        CdpBorrowEvent {
+            owner: owner.clone(),
+            vault: vault.clone(),
+            trss_amount,
+            total_debt: new_total_debt,
+        }
+        .publish(env);
         Ok(pos)
     }
 
@@ -486,12 +561,10 @@ impl TrssCdpContract {
         TrssTokenClient::new(env, &trss_addr).burn(payer, &actual_repay);
 
         // Repayment ordering: accrued interest first, then principal.
-        let mut rem = actual_repay;
-        if pos.accrued_interest >= rem {
-            pos.accrued_interest -= rem;
-            rem = 0;
+        if pos.accrued_interest >= actual_repay {
+            pos.accrued_interest -= actual_repay;
         } else {
-            rem -= pos.accrued_interest;
+            let rem = actual_repay - pos.accrued_interest;
             pos.accrued_interest = 0;
             pos.principal_debt -= rem;
         }
@@ -510,10 +583,13 @@ impl TrssCdpContract {
             .set(&DataKey::TotalDebt, &next_global);
         extend_instance_ttl(env);
 
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("repay")),
-            (payer.clone(), owner.clone(), vault.clone(), actual_repay),
-        );
+        CdpRepayEvent {
+            payer: payer.clone(),
+            owner: owner.clone(),
+            vault: vault.clone(),
+            amount_repaid: actual_repay,
+        }
+        .publish(env);
         Ok(pos)
     }
 
@@ -574,10 +650,12 @@ impl TrssCdpContract {
         vault_client.transfer(&self_addr, owner, &shares);
         extend_instance_ttl(env);
 
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("release")),
-            (owner.clone(), vault.clone(), shares),
-        );
+        CdpReleaseEvent {
+            owner: owner.clone(),
+            vault: vault.clone(),
+            shares,
+        }
+        .publish(env);
         Ok(pos)
     }
 
@@ -661,12 +739,10 @@ impl TrssCdpContract {
         };
 
         // Reduce borrower debt (interest first, then principal).
-        let mut rem = actual_repay;
-        if pos.accrued_interest >= rem {
-            pos.accrued_interest -= rem;
-            rem = 0;
+        if pos.accrued_interest >= actual_repay {
+            pos.accrued_interest -= actual_repay;
         } else {
-            rem -= pos.accrued_interest;
+            let rem = actual_repay - pos.accrued_interest;
             pos.accrued_interest = 0;
             pos.principal_debt -= rem;
         }
@@ -688,10 +764,12 @@ impl TrssCdpContract {
             pos.principal_debt = 0;
             pos.accrued_interest = 0;
             total_debt_reduction += rem_debt;
-            env.events().publish(
-                (symbol_short!("cdp"), symbol_short!("baddebt")),
-                (borrower.clone(), vault.clone(), rem_debt),
-            );
+            CdpBadDebtEvent {
+                borrower: borrower.clone(),
+                vault: vault.clone(),
+                bad_debt: rem_debt,
+            }
+            .publish(&env);
         }
 
         Self::save_position(&env, &pos);
@@ -730,10 +808,14 @@ impl TrssCdpContract {
         };
 
         extend_instance_ttl(&env);
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("liquid")),
-            (liquidator, borrower, vault, actual_repay, seized_shares),
-        );
+        CdpLiquidateEvent {
+            liquidator,
+            borrower,
+            vault,
+            repaid: actual_repay,
+            seized_shares,
+        }
+        .publish(&env);
         Ok((actual_repay, delivered))
     }
 
@@ -764,10 +846,13 @@ impl TrssCdpContract {
         extend_instance_ttl(&env);
 
         let new_bal = tok.balance(&self_addr);
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("fundres")),
-            (funder, asset, amount, new_bal),
-        );
+        CdpFundReserveEvent {
+            funder,
+            asset,
+            amount,
+            new_balance: new_bal,
+        }
+        .publish(&env);
         Ok(new_bal)
     }
 
@@ -837,10 +922,13 @@ impl TrssCdpContract {
         tok.transfer(&self_addr, &holder, &out_amount);
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("cdp"), symbol_short!("redeem")),
-            (holder, trss_amount, out_asset, out_amount),
-        );
+        CdpRedeemReserveEvent {
+            holder,
+            trss_burned: trss_amount,
+            out_asset,
+            out_amount,
+        }
+        .publish(&env);
         Ok(out_amount)
     }
 

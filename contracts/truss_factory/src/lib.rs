@@ -1,9 +1,18 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractimpl, contracttype, symbol_short, Address,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, Address,
     BytesN, ContractExecutable, Env, String, Vec,
 };
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultCreatedEvent {
+    pub strategy_id: u64,
+    pub owner: Address,
+    pub vault: Address,
+    pub risk_class: u32,
+}
 
 const INSTANCE_TTL_THRESHOLD: u32 = 17_280;
 const INSTANCE_TTL_EXTEND_TO: u32 = 518_400;
@@ -200,10 +209,13 @@ impl TrussFactoryContract {
             .set(&DataKey::StrategyCount, &strategy_id);
         extend_instance_ttl(&env);
 
-        env.events().publish(
-            (symbol_short!("factory"), symbol_short!("created")),
-            (strategy_id, owner, vault, risk_class),
-        );
+        VaultCreatedEvent {
+            strategy_id,
+            owner,
+            vault,
+            risk_class,
+        }
+        .publish(&env);
 
         Ok(record)
     }
