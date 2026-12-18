@@ -40,6 +40,7 @@ import { TrussLockup, TrussMark } from "@/components/brand/TrussLogo";
 import { ProtocolLogo, type ProtocolKey } from "@/components/brand/ProtocolIcons";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
 import { AnimatedNumber, RiseIn, WriteOnText } from "@/components/ui/MotionPrimitives";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { formatFriendlyError } from "@/lib/format-error";
 
 type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
@@ -212,9 +213,6 @@ export function TrussDashboard() {
   // Vault builder state (direct percentage number inputs, no sliders)
   const [vaultName, setVaultName] = useState("Balanced Multi-Venue");
   const [vaultSymbol, setVaultSymbol] = useState("tBAL");
-  const [selectedPresetSummary, setSelectedPresetSummary] = useState<string>(
-    STRATEGY_PRESETS[0].summary
-  );
   const [blendUsdcInput, setBlendUsdcInput] = useState("50");
   const [blendXlmInput, setBlendXlmInput] = useState("30");
   const [defindexXlmInput, setDefindexXlmInput] = useState("20");
@@ -841,22 +839,15 @@ export function TrussDashboard() {
   const companionCaption = (() => {
     if (walletError) return walletError;
     if (txMessage) return txMessage;
-    if (!walletAddress) {
-      return "Connect your Freighter wallet to view your personal balances, vaults, and activity.";
-    }
-    if (portfolio && !portfolio.funded) {
-      return "This Stellar Testnet account has no balance yet. Fund it with Testnet XLM to begin.";
-    }
-    if (portfolio && portfolio.summary.hasLowHealth) {
-      return "One of your collateral positions is approaching its safety threshold. Consider repaying TRSS.";
-    }
-    if (portfolio && portfolio.summary.activeVaultCount === 0) {
-      return "Your account is connected. Create your first yield vault whenever you are ready.";
-    }
-    if (portfolio?.summary.hasLockedCollateral) {
-      return "Your locked vault shares are protected and continuing to earn yield while backing TRSS.";
-    }
-    return "Your vaults are active and synced with live Stellar balances.";
+    if (!walletAddress) return "Connect Freighter to view your account.";
+    if (portfolio && !portfolio.funded) return "Fund your Testnet wallet with XLM to start.";
+    if (portfolio && portfolio.summary.hasLowHealth)
+      return "Collateral health is low. Consider repaying TRSS.";
+    if (portfolio && portfolio.summary.activeVaultCount === 0)
+      return "Connected. Create your first strategy vault.";
+    if (portfolio?.summary.hasLockedCollateral)
+      return "Locked shares are earning yield while backing TRSS.";
+    return "Synced with live Stellar balances.";
   })();
 
   return (
@@ -1102,7 +1093,6 @@ export function TrussDashboard() {
                           prefix="$"
                         />
                       </div>
-                      <div className="text-[11.5px] text-[#767A87]">Live market rate</div>
                     </div>
                   </RiseIn>
                 ))}
@@ -1114,7 +1104,6 @@ export function TrussDashboard() {
                         <div className="h-3.5 w-3.5 rounded bg-black/[0.08] animate-pulse" />
                       </div>
                       <div className="h-7 w-24 rounded-md bg-black/[0.1] animate-pulse" />
-                      <div className="h-3 w-20 rounded bg-black/[0.06] animate-pulse" />
                     </div>
                   ))}
               </section>
@@ -1140,13 +1129,13 @@ export function TrussDashboard() {
                     </button>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto sm:overflow-visible">
                     <table className="w-full text-left text-[13px]">
                       <thead>
                         <tr className="border-b border-black/[0.07] text-[11px] uppercase tracking-wider text-[#767A87]">
-                          <th className="pb-3 pr-3 font-medium">Venue &amp; Yield Source</th>
+                          <th className="pb-3 pr-3 font-medium">Venue</th>
                           <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
-                            Supply APY
+                            APY
                           </th>
                           <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">
                             Util.
@@ -1163,17 +1152,14 @@ export function TrussDashboard() {
                               <td className="py-3.5 pr-3">
                                 <div className="flex items-center gap-3">
                                   <div className="h-7 w-7 rounded-[8px] bg-black/[0.08] animate-pulse" />
-                                  <div className="space-y-1.5">
-                                    <div className="h-3.5 w-28 rounded bg-black/[0.08] animate-pulse" />
-                                    <div className="h-3 w-40 rounded bg-black/[0.06] animate-pulse" />
-                                  </div>
+                                  <div className="h-3.5 w-28 rounded bg-black/[0.08] animate-pulse" />
                                 </div>
                               </td>
                               <td className="py-3.5 pl-4 text-right">
                                 <div className="ml-auto h-4 w-16 rounded bg-black/[0.08] animate-pulse" />
                               </td>
                               <td className="py-3.5 pl-4 text-right">
-                                <div className="ml-auto h-4 w-14 rounded bg-black/[0.06] animate-pulse" />
+                                <div className="ml-auto h-4 w-12 rounded bg-black/[0.06] animate-pulse" />
                               </td>
                               <td className="py-3.5 pl-4 text-right">
                                 <div className="ml-auto h-4 w-10 rounded bg-black/[0.06] animate-pulse" />
@@ -1183,27 +1169,19 @@ export function TrussDashboard() {
                         {(marketData?.blendReserves ?? []).map((r) => (
                           <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
                             <td className="py-3.5 pr-3">
-                              <div className="flex items-center gap-3">
-                                <ProtocolLogo protocol="blend" size={28} />
-                                <div>
-                                  <div className="font-bold text-[#090A0D]">
-                                    Blend Lending · {r.symbol}
-                                  </div>
-                                  <div className="text-[11.5px] text-[#767A87]">
-                                    Borrower interest on Blend V2 {r.symbol} pool
-                                  </div>
-                                </div>
+                              <div className="flex items-center gap-2.5">
+                                <ProtocolLogo protocol="blend" size={26} />
+                                <span className="font-bold text-[#090A0D]">Blend · {r.symbol}</span>
+                                <InfoTip
+                                  align="left"
+                                  text={`Borrower interest paid on Blend V2 ${r.symbol} pool (${formatRatePct(r.supplyAprPct)} base APR).`}
+                                />
                               </div>
                             </td>
-                            <td className="py-3.5 pl-4 text-right font-mono whitespace-nowrap">
-                              <div className="font-bold text-[#090A0D]">
-                                {formatRatePct(r.supplyApyPct)}
-                              </div>
-                              <div className="text-[11px] text-[#767A87]">
-                                {formatRatePct(r.supplyAprPct)} APR
-                              </div>
+                            <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
+                              {formatRatePct(r.supplyApyPct)}
                             </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#090A0D] whitespace-nowrap">
+                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
                               <AnimatedNumber
                                 value={r.utilizationBps / 100}
                                 decimals={1}
@@ -1218,27 +1196,19 @@ export function TrussDashboard() {
                         {marketData && (
                           <tr className="hover:bg-[#FAFAFC]">
                             <td className="py-3.5 pr-3">
-                              <div className="flex items-center gap-3">
-                                <ProtocolLogo protocol="defindex" size={28} />
-                                <div>
-                                  <div className="font-bold text-[#090A0D]">
-                                    DeFindex Vault · XLM
-                                  </div>
-                                  <div className="text-[11.5px] text-[#767A87]">
-                                    Auto-compounded Blend XLM yield strategy
-                                  </div>
-                                </div>
+                              <div className="flex items-center gap-2.5">
+                                <ProtocolLogo protocol="defindex" size={26} />
+                                <span className="font-bold text-[#090A0D]">DeFindex · XLM</span>
+                                <InfoTip
+                                  align="left"
+                                  text={`Auto-compounded Blend XLM lending via DeFindex (${formatRatePct(liveDefindexXlmApr)} base APR).`}
+                                />
                               </div>
                             </td>
-                            <td className="py-3.5 pl-4 text-right font-mono whitespace-nowrap">
-                              <div className="font-bold text-[#090A0D]">
-                                {formatRatePct(liveDefindexXlmApy)}
-                              </div>
-                              <div className="text-[11px] text-[#767A87]">
-                                {formatRatePct(liveDefindexXlmApr)} base APR
-                              </div>
+                            <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
+                              {formatRatePct(liveDefindexXlmApy)}
                             </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#090A0D] whitespace-nowrap">
+                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
                               Active
                             </td>
                             <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
@@ -1356,9 +1326,8 @@ export function TrussDashboard() {
                     <TrussMascot state="curious" tone="obsidian" size={116} />
                     <div className="space-y-1.5">
                       <h3 className="text-[17px] font-bold text-[#090A0D]">Wallet not connected</h3>
-                      <p className="text-[13.5px] text-[#646875] max-w-sm">
-                        Connect Freighter to manage your personal vaults or create a new yield
-                        strategy.
+                      <p className="text-[13px] text-[#646875]">
+                        Connect Freighter to view or create vaults.
                       </p>
                     </div>
                     <button
@@ -1394,9 +1363,8 @@ export function TrussDashboard() {
                     <TrussMascot state="sleeping" tone="titanium" size={120} />
                     <div className="space-y-1.5">
                       <h3 className="text-[17px] font-bold text-[#090A0D]">No vaults yet</h3>
-                      <p className="text-[13.5px] text-[#646875] max-w-sm">
-                        Use the composer on the right to deploy your first personal multi-venue
-                        vault.
+                      <p className="text-[13px] text-[#646875]">
+                        Create your first strategy vault on the right.
                       </p>
                     </div>
                   </div>
@@ -1408,26 +1376,25 @@ export function TrussDashboard() {
                           <div>
                             <div className="text-[16px] font-bold text-[#090A0D]">{v.name}</div>
                             <div className="text-[12.5px] text-[#646875]">
-                              {v.symbol} · Share price ${v.sharePriceUsd}
+                              {v.symbol} · ${v.sharePriceUsd}
                             </div>
                           </div>
                           <div className="flex items-start gap-6 text-right">
                             <div>
-                              <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
-                                Live Est. APY
+                              <div className="inline-flex items-center justify-end gap-1 text-[11px] uppercase tracking-wider text-[#767A87]">
+                                <span>Est. APY</span>
+                                <InfoTip
+                                  align="right"
+                                  text={`Live weighted APY across this vault's venues${v.estimatedAprPct !== null ? ` (${formatRatePct(v.estimatedAprPct)} base APR)` : ""}.`}
+                                />
                               </div>
                               <div className="text-[20px] font-extrabold font-mono text-[#090A0D]">
                                 {formatRatePct(v.estimatedApyPct)}
                               </div>
-                              {v.estimatedAprPct !== null && (
-                                <div className="text-[11px] font-mono text-[#767A87]">
-                                  {formatRatePct(v.estimatedAprPct)} APR
-                                </div>
-                              )}
                             </div>
                             <div>
                               <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
-                                Vault Value
+                                Value
                               </div>
                               <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
                                 <AnimatedNumber value={Number(v.navUsd)} decimals={2} prefix="$" />
@@ -1534,18 +1501,24 @@ export function TrussDashboard() {
                         <div className="pt-4 border-t border-black/[0.06] space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[11.5px] uppercase tracking-wider text-[#767A87]">
-                              Strategy Allocations
+                              Allocations
                             </span>
                             <div className="flex items-center gap-4">
-                              <button
-                                type="button"
-                                onClick={() => handleAllocateIdle(v)}
-                                disabled={txState === "busy"}
-                                className="truss-underline text-[12px] font-semibold text-[#090A0D] disabled:opacity-40"
-                              >
-                                <Layers className="w-3.5 h-3.5" />
-                                <span>Allocate Idle</span>
-                              </button>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAllocateIdle(v)}
+                                  disabled={txState === "busy"}
+                                  className="truss-underline text-[12px] font-semibold text-[#090A0D] disabled:opacity-40"
+                                >
+                                  <Layers className="w-3.5 h-3.5" />
+                                  <span>Allocate Idle</span>
+                                </button>
+                                <InfoTip
+                                  align="right"
+                                  text="Routes idle XLM sitting in your vault into your configured Blend and DeFindex yield venues."
+                                />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => openVaultEditor(v)}
@@ -1553,7 +1526,7 @@ export function TrussDashboard() {
                               >
                                 <SlidersHorizontal className="w-3.5 h-3.5" />
                                 <span>
-                                  {editingVaultId === v.vaultId ? "Close Editor" : "Manage Strategy"}
+                                  {editingVaultId === v.vaultId ? "Close" : "Manage"}
                                 </span>
                               </button>
                             </div>
@@ -1563,34 +1536,25 @@ export function TrussDashboard() {
                             {v.positions.map((p) => (
                               <div
                                 key={`${v.vaultId}-${p.index}`}
-                                className="rounded-xl bg-[#FAFAFC] border border-black/[0.05] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 text-[12px]"
+                                className="rounded-xl bg-[#FAFAFC] border border-black/[0.05] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[12px]"
                               >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <ProtocolLogo protocol={p.protocolKey} size={28} />
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="font-semibold text-[#090A0D]">
-                                        {p.protocol}
-                                      </span>
-                                      <span className="text-[#767A87]">· {p.asset}</span>
-                                    </div>
-                                    <div className="text-[11px] text-[#767A87] truncate">
-                                      {p.yieldSource}
-                                      {p.utilizationPct !== null
-                                        ? ` (${p.utilizationPct}% util)`
-                                        : ""}
-                                    </div>
-                                  </div>
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <ProtocolLogo protocol={p.protocolKey} size={26} />
+                                  <span className="font-semibold text-[#090A0D]">
+                                    {p.protocol} · {p.asset}
+                                  </span>
+                                  <InfoTip
+                                    align="left"
+                                    text={`${p.yieldSource}${p.utilizationPct !== null ? ` Pool utilization: ${p.utilizationPct}%.` : ""}${p.aprPct !== null ? ` Base APR: ${formatRatePct(p.aprPct)}.` : ""}`}
+                                  />
                                 </div>
                                 <div className="flex items-center gap-3.5 shrink-0 font-mono">
-                                  <div className="text-right">
-                                    <div className="font-bold text-[#090A0D]">
-                                      {formatRatePct(p.apyPct)} APY
-                                    </div>
-                                    <div className="text-[10.5px] text-[#767A87]">
-                                      {p.weightPct}% weight · {p.deployed} deployed
-                                    </div>
-                                  </div>
+                                  <span className="font-bold text-[#090A0D]">
+                                    {formatRatePct(p.apyPct)}
+                                  </span>
+                                  <span className="text-[#646875]">
+                                    {p.weightPct}% · {p.deployed}
+                                  </span>
                                   {BigInt(p.deployedRaw || "0") > 0n && (
                                     <button
                                       type="button"
@@ -1610,13 +1574,11 @@ export function TrussDashboard() {
                           {editingVaultId === v.vaultId && (
                             <div className="mt-3 rounded-xl bg-[#F4F5F8] border border-black/[0.08] p-4 space-y-4">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                                <div>
-                                  <span className="font-bold text-[#090A0D]">
-                                    Edit Strategy Weights
-                                  </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-[#090A0D]">Edit Weights</span>
                                   {editProjectedApy !== null && (
-                                    <span className="ml-2.5 font-mono text-[11.5px] text-[#525560]">
-                                      Projected: {formatRatePct(editProjectedApy)} APY
+                                    <span className="font-mono text-[11.5px] text-[#525560]">
+                                      · {formatRatePct(editProjectedApy)} APY
                                     </span>
                                   )}
                                 </div>
@@ -1625,14 +1587,13 @@ export function TrussDashboard() {
                                     editTotalPct === 100 ? "text-[#090A0D]" : "text-[#DC2626]"
                                   }`}
                                 >
-                                  Total: {editTotalPct}% / 100%
+                                  {editTotalPct}% / 100%
                                 </span>
                               </div>
 
                               {BigInt(v.lockedSharesRaw) > 0n && (
                                 <p className="text-[12px] text-[#B45309]">
-                                  Weights are protected while vault shares back active TRSS debt.
-                                  Repay and unlock shares first to update this strategy.
+                                  Unlock collateral shares before editing weights.
                                 </p>
                               )}
 
@@ -1670,7 +1631,7 @@ export function TrussDashboard() {
                                       ),
                                   },
                                 ].map((f) => (
-                                  <label key={f.label} className="space-y-1 text-[11.5px]">
+                                  <div key={f.label} className="space-y-1 text-[11.5px]">
                                     <div className="flex justify-between text-[#525560]">
                                       <span>{f.label}</span>
                                       <button
@@ -1691,7 +1652,7 @@ export function TrussDashboard() {
                                       disabled={BigInt(v.lockedSharesRaw) > 0n}
                                       className="w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] disabled:opacity-45 focus:border-[#090A0D] focus:outline-none"
                                     />
-                                  </label>
+                                  </div>
                                 ))}
                               </div>
 
@@ -1741,73 +1702,51 @@ export function TrussDashboard() {
                   </div>
 
                   {/* Live Projected Blended APY Summary Strip */}
-                  <div className="rounded-xl bg-[#090A0D] text-white px-4 py-3.5 flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-[11px] uppercase tracking-wider text-[#9CA1B0]">
-                        Projected Strategy APY
-                      </div>
-                      <div className="text-[11.5px] text-[#9CA1B0] mt-0.5">
-                        Live weighted rate from Stellar yield pools
-                      </div>
+                  <div className="rounded-xl bg-[#090A0D] text-white px-4 py-3 flex items-center justify-between gap-4">
+                    <div className="inline-flex items-center gap-1.5 text-[11.5px] uppercase tracking-wider text-[#9CA1B0]">
+                      <span>Projected APY</span>
+                      <InfoTip
+                        surface="dark"
+                        align="left"
+                        text={`Live weighted APY from Stellar pools${composerProjectedApr !== null ? ` (${formatRatePct(composerProjectedApr)} base APR)` : ""}. Updates as you adjust weights.`}
+                      />
                     </div>
                     <div className="text-right font-mono shrink-0">
                       {!marketData ? (
                         <div className="h-6 w-20 rounded bg-white/15 animate-pulse ml-auto" />
                       ) : (
-                        <>
-                          <div className="text-[22px] font-extrabold leading-tight">
-                            {formatRatePct(composerProjectedApy)}
-                          </div>
-                          <div className="text-[11px] text-[#9CA1B0]">
-                            {formatRatePct(composerProjectedApr)} base APR
-                          </div>
-                        </>
+                        <div className="text-[22px] font-extrabold leading-tight">
+                          {formatRatePct(composerProjectedApy)}
+                        </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Quick Strategy Presets with Live APY & Explanation */}
-                  <div className="space-y-3 border-b border-black/[0.06] pb-4">
-                    <div className="flex flex-wrap items-center gap-4 text-[12px]">
-                      {STRATEGY_PRESETS.map((preset) => {
-                        const presetApy = computeBlendedRate(
-                          preset.blendUsdc,
-                          preset.blendXlm,
-                          preset.defindexXlm,
-                          "apy"
-                        );
-                        return (
-                          <button
-                            key={preset.symbol}
-                            type="button"
-                            data-active={vaultSymbol === preset.symbol ? "true" : "false"}
-                            onClick={() => {
-                              setVaultName(preset.name);
-                              setVaultSymbol(preset.symbol);
-                              setBlendUsdcInput(String(preset.blendUsdc));
-                              setBlendXlmInput(String(preset.blendXlm));
-                              setDefindexXlmInput(String(preset.defindexXlm));
-                              setSelectedPresetSummary(preset.summary);
-                            }}
-                            className={`truss-underline py-0.5 font-semibold ${
-                              vaultSymbol === preset.symbol
-                                ? "text-[#090A0D]"
-                                : "text-[#525560] hover:text-[#090A0D]"
-                            }`}
-                          >
-                            <span>{preset.name}</span>
-                            {presetApy !== null && (
-                              <span className="font-mono text-[11px] text-[#767A87]">
-                                ({formatRatePct(presetApy)})
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[12px] leading-relaxed text-[#646875]">
-                      {selectedPresetSummary}
-                    </p>
+                  {/* Quick Strategy Presets (Hover Info Icon instead of paragraph) */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-black/[0.06] pb-4 text-[12px]">
+                    {STRATEGY_PRESETS.map((preset) => (
+                      <div key={preset.symbol} className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-active={vaultSymbol === preset.symbol ? "true" : "false"}
+                          onClick={() => {
+                            setVaultName(preset.name);
+                            setVaultSymbol(preset.symbol);
+                            setBlendUsdcInput(String(preset.blendUsdc));
+                            setBlendXlmInput(String(preset.blendXlm));
+                            setDefindexXlmInput(String(preset.defindexXlm));
+                          }}
+                          className={`truss-underline py-0.5 font-semibold ${
+                            vaultSymbol === preset.symbol
+                              ? "text-[#090A0D]"
+                              : "text-[#525560] hover:text-[#090A0D]"
+                          }`}
+                        >
+                          {preset.name}
+                        </button>
+                        <InfoTip align="center" text={preset.summary} />
+                      </div>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -1874,61 +1813,46 @@ export function TrussDashboard() {
                     </div>
                   </div>
 
-                  {/* Direct Percentage Number Text Inputs with Live APY, Yield Source & Protocol Logos */}
-                  <div className="space-y-3">
+                  {/* Direct Percentage Number Text Inputs with Live APY, Info Tooltip & Protocol Logos */}
+                  <div className="space-y-2.5">
                     {[
                       {
-                        label: "Blend USDC Lending",
+                        label: "Blend · USDC",
                         protocolKey: "blend" as ProtocolKey,
                         apy: liveBlendUsdcApy,
-                        hint:
+                        tip:
                           liveBlendUsdcUtil !== null
-                            ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% util)`
-                            : "Borrower interest on Blend V2 USDC lending pool",
+                            ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% utilized, ${formatRatePct(liveBlendUsdcApr)} base APR).`
+                            : "Borrower interest paid on Blend V2 USDC lending pool.",
                         value: blendUsdcInput,
-                        onChange: (v: string) => {
-                          setBlendUsdcInput(v);
-                          setSelectedPresetSummary(
-                            "Custom allocation split across your chosen Stellar yield venues."
-                          );
-                        },
+                        onChange: (v: string) => setBlendUsdcInput(v),
                         onFillRemaining: () => {
                           const rem = Math.max(0, 100 - blendXlmPct - defindexXlmPct);
                           setBlendUsdcInput(String(rem));
                         },
                       },
                       {
-                        label: "Blend XLM Lending",
+                        label: "Blend · XLM",
                         protocolKey: "blend" as ProtocolKey,
                         apy: liveBlendXlmApy,
-                        hint:
+                        tip:
                           liveBlendXlmUtil !== null
-                            ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% util)`
-                            : "Borrower interest on Blend V2 XLM lending pool",
+                            ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% utilized, ${formatRatePct(liveBlendXlmApr)} base APR).`
+                            : "Borrower interest paid on Blend V2 XLM lending pool.",
                         value: blendXlmInput,
-                        onChange: (v: string) => {
-                          setBlendXlmInput(v);
-                          setSelectedPresetSummary(
-                            "Custom allocation split across your chosen Stellar yield venues."
-                          );
-                        },
+                        onChange: (v: string) => setBlendXlmInput(v),
                         onFillRemaining: () => {
                           const rem = Math.max(0, 100 - blendUsdcPct - defindexXlmPct);
                           setBlendXlmInput(String(rem));
                         },
                       },
                       {
-                        label: "DeFindex Auto-Compound XLM",
+                        label: "DeFindex · XLM",
                         protocolKey: "defindex" as ProtocolKey,
                         apy: liveDefindexXlmApy,
-                        hint: "Auto-compounded Blend XLM lending via DeFindex Vault",
+                        tip: `Auto-compounded Blend XLM lending via DeFindex Vault (${formatRatePct(liveDefindexXlmApr)} base APR).`,
                         value: defindexXlmInput,
-                        onChange: (v: string) => {
-                          setDefindexXlmInput(v);
-                          setSelectedPresetSummary(
-                            "Custom allocation split across your chosen Stellar yield venues."
-                          );
-                        },
+                        onChange: (v: string) => setDefindexXlmInput(v),
                         onFillRemaining: () => {
                           const rem = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
                           setDefindexXlmInput(String(rem));
@@ -1937,25 +1861,19 @@ export function TrussDashboard() {
                     ].map((row) => (
                       <div
                         key={row.label}
-                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-3 flex items-center justify-between gap-3"
+                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3"
                       >
-                        <div className="flex items-start gap-3 min-w-0">
-                          <ProtocolLogo
-                            protocol={row.protocolKey}
-                            size={30}
-                            className="mt-0.5"
-                          />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProtocolLogo protocol={row.protocolKey} size={28} />
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-1.5">
                               <span className="text-[12.5px] font-semibold text-[#090A0D]">
                                 {row.label}
                               </span>
-                              <span className="text-[11px] font-mono font-bold text-[#090A0D]">
-                                {formatRatePct(row.apy)} APY
-                              </span>
+                              <InfoTip align="left" text={row.tip} />
                             </div>
-                            <div className="text-[11px] text-[#767A87] leading-snug">
-                              {row.hint}
+                            <div className="text-[11px] font-mono text-[#646875]">
+                              {formatRatePct(row.apy)} APY
                             </div>
                           </div>
                         </div>
@@ -2022,12 +1940,12 @@ export function TrussDashboard() {
                     />
                     <div className="space-y-1.5">
                       <h3 className="text-[17px] font-bold text-[#090A0D]">
-                        {walletAddress ? "No eligible vaults yet" : "Connect wallet to borrow TRSS"}
+                        {walletAddress ? "No vaults yet" : "Connect wallet to borrow"}
                       </h3>
-                      <p className="text-[13.5px] text-[#646875] max-w-sm">
+                      <p className="text-[13px] text-[#646875]">
                         {walletAddress
-                          ? "Create and fund a strategy vault first, then lock its shares here to borrow TRSS."
-                          : "Your collateral positions and TRSS debt appear here once connected."}
+                          ? "Fund a strategy vault first to lock shares for TRSS."
+                          : "Connect Freighter to manage collateral and debt."}
                       </p>
                     </div>
                   </div>
@@ -2089,27 +2007,29 @@ export function TrussDashboard() {
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Repay &amp; Unlock</span>
                     </button>
-                    <button
-                      type="button"
-                      data-active={borrowMode === "reserve" ? "true" : "false"}
-                      onClick={() => setBorrowMode("reserve")}
-                      className={`truss-underline pb-1 text-[13.5px] font-bold ${
-                        borrowMode === "reserve" ? "text-[#090A0D]" : "text-[#767A87]"
-                      }`}
-                    >
-                      <Coins className="w-3.5 h-3.5" />
-                      <span>Redeem Reserve</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-active={borrowMode === "reserve" ? "true" : "false"}
+                        onClick={() => setBorrowMode("reserve")}
+                        className={`truss-underline pb-1 text-[13.5px] font-bold ${
+                          borrowMode === "reserve" ? "text-[#090A0D]" : "text-[#767A87]"
+                        }`}
+                      >
+                        <Coins className="w-3.5 h-3.5" />
+                        <span>Redeem Reserve</span>
+                      </button>
+                      <InfoTip
+                        align="right"
+                        text="Burn TRSS directly against the stability reserve for XLM or USDC at live market rates."
+                      />
+                    </div>
                   </div>
 
                   {borrowMode === "reserve" ? (
                     <div className="space-y-4">
-                      <p className="text-[13px] text-[#646875]">
-                        Burn TRSS directly against the stability reserve to receive XLM or USDC at
-                        current market rates.
-                      </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                        <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
                           <div className="flex items-center justify-between">
                             <span>TRSS Amount</span>
                             <button
@@ -2128,9 +2048,9 @@ export function TrussDashboard() {
                             onChange={(e) => setTrssAmountInput(e.target.value)}
                             className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
                           />
-                        </label>
-                        <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
-                          <span>Receive Asset</span>
+                        </div>
+                        <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                          <div>Receive Asset</div>
                           <select
                             value={reserveOutAsset}
                             onChange={(e) => setReserveOutAsset(e.target.value as "XLM" | "USDC")}
@@ -2139,13 +2059,13 @@ export function TrussDashboard() {
                             <option value="XLM">XLM</option>
                             <option value="USDC">USDC</option>
                           </select>
-                        </label>
+                        </div>
                       </div>
                     </div>
                   ) : (
                     <>
-                      <label className="block space-y-1.5 text-[12.5px] font-medium text-[#525560]">
-                        <span>Select Vault</span>
+                      <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                        <div>Select Vault</div>
                         <select
                           value={borrowVaultId}
                           onChange={(e) => setBorrowVaultId(e.target.value)}
@@ -2160,10 +2080,10 @@ export function TrussDashboard() {
                             </option>
                           ))}
                         </select>
-                      </label>
+                      </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                        <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
                           <div className="flex items-center justify-between">
                             <span>
                               {borrowMode === "borrow" ? "Shares to Lock" : "Shares to Unlock"}
@@ -2194,8 +2114,8 @@ export function TrussDashboard() {
                             onChange={(e) => setLockSharesInput(e.target.value)}
                             className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
                           />
-                        </label>
-                        <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                        </div>
+                        <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
                           <div className="flex items-center justify-between">
                             <span>
                               {borrowMode === "borrow" ? "TRSS to Borrow" : "TRSS to Repay"}
@@ -2238,7 +2158,7 @@ export function TrussDashboard() {
                             onChange={(e) => setTrssAmountInput(e.target.value)}
                             className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
                           />
-                        </label>
+                        </div>
                       </div>
                     </>
                   )}
@@ -2278,9 +2198,13 @@ export function TrussDashboard() {
                       <ArrowLeftRight className="w-4 h-4 text-[#090A0D]" />
                       <h2 className="text-[18px] font-bold text-[#090A0D]">Swap Assets</h2>
                     </div>
-                    <div className="flex items-center gap-2 text-[12px] text-[#646875]">
+                    <div className="flex items-center gap-1.5 text-[12px] text-[#646875]">
                       <ProtocolLogo protocol="soroswap" size={22} />
-                      <span>Live Soroswap Routing</span>
+                      <span>Soroswap</span>
+                      <InfoTip
+                        align="right"
+                        text="Quotes and executes swaps directly through live Soroswap liquidity pools on Stellar."
+                      />
                     </div>
                   </div>
 
@@ -2478,11 +2402,8 @@ export function TrussDashboard() {
                     >
                       <div className="flex items-center gap-3">
                         <ProtocolLogo protocol="soroswap" size={28} />
-                        <div>
-                          <div className="text-[14px] font-bold text-[#090A0D]">{pair.label}</div>
-                          <div className="text-[12px] text-[#646875]">
-                            Soroswap AMM liquidity pool
-                          </div>
+                        <div className="text-[14px] font-bold text-[#090A0D]">
+                          {pair.label.replace(" (Blend Testnet)", "").replace(" (Circle Testnet)", "")}
                         </div>
                       </div>
                       <div className="text-right text-[12px] font-mono text-[#525560]">
@@ -2518,12 +2439,9 @@ export function TrussDashboard() {
                 <div className="truss-card-light rounded-[22px] p-12 text-center flex flex-col items-center space-y-4">
                   <TrussMascot state="curious" tone="obsidian" size={124} />
                   <div className="space-y-1.5">
-                    <h3 className="text-[18px] font-bold text-[#090A0D]">
-                      Connect your wallet to view activity
-                    </h3>
-                    <p className="text-[13.5px] text-[#646875] max-w-sm">
-                      Activity is private to your account. Only transactions signed by your wallet
-                      appear here.
+                    <h3 className="text-[18px] font-bold text-[#090A0D]">Wallet not connected</h3>
+                    <p className="text-[13px] text-[#646875]">
+                      Connect Freighter to view your account history.
                     </p>
                   </div>
                   <button
@@ -2555,9 +2473,8 @@ export function TrussDashboard() {
                   <TrussMascot state="sleeping" tone="titanium" size={124} />
                   <div className="space-y-1.5">
                     <h3 className="text-[18px] font-bold text-[#090A0D]">No activity yet</h3>
-                    <p className="text-[13.5px] text-[#646875] max-w-sm">
-                      Once you fund your wallet, deploy a vault, or borrow TRSS, your personal
-                      transaction history will appear right here.
+                    <p className="text-[13px] text-[#646875]">
+                      Your vault and swap transactions will appear here.
                     </p>
                   </div>
                 </div>

@@ -210,13 +210,17 @@ export async function GET(
           }
         }
 
-        const yieldSource = isDefindex
-          ? "Auto-compounded Blend XLM lending via DeFindex Vault"
-          : p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
-            ? "Borrower interest on Blend V2 USDC lending pool"
+        const shortProtocol = isDefindex ? "DeFindex" : "Blend";
+        const shortAsset =
+          p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
+            ? "USDC"
             : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
-              ? "Borrower interest on Blend V2 XLM lending pool"
-              : `Borrower interest on Blend V2 ${p.assetLabel} pool`;
+              ? "XLM"
+              : p.assetLabel.split(" ")[0] || p.assetLabel;
+
+        const yieldSource = isDefindex
+          ? "Auto-compounded Blend XLM lending via DeFindex."
+          : `Borrower interest paid on Blend V2 ${shortAsset} lending pool.`;
 
         return {
           index,
@@ -224,8 +228,8 @@ export async function GET(
           venue: p.venue,
           assetId: p.asset,
           protocolKey,
-          protocol: p.protocolLabel,
-          asset: p.assetLabel,
+          protocol: shortProtocol,
+          asset: shortAsset,
           yieldSource,
           apyPct,
           aprPct,
