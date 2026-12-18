@@ -38,6 +38,7 @@ import {
 } from "@truss/stellar";
 import { TrussLockup, TrussMark } from "@/components/brand/TrussLogo";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
+import { AnimatedNumber, RiseIn, WriteOnText } from "@/components/ui/MotionPrimitives";
 import { formatFriendlyError } from "@/lib/format-error";
 
 type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
@@ -118,9 +119,33 @@ const SWAP_ASSETS = [
 ] as const;
 
 const STRATEGY_PRESETS = [
-  { name: "Balanced Multi-Venue", symbol: "tBAL", blendUsdc: 50, blendXlm: 30 },
-  { name: "Collateral Yield", symbol: "tCOL", blendUsdc: 0, blendXlm: 60 },
-  { name: "Pure Blend Lending", symbol: "tLND", blendUsdc: 60, blendXlm: 40 },
+  {
+    name: "Balanced Multi-Venue",
+    symbol: "tBAL",
+    blendUsdc: 50,
+    blendXlm: 30,
+    defindexXlm: 20,
+    summary:
+      "50% Blend USDC + 30% Blend XLM + 20% DeFindex XLM. Balances stable USDC lending yield with native XLM growth and auto-compounding.",
+  },
+  {
+    name: "Collateral Yield",
+    symbol: "tCOL",
+    blendUsdc: 0,
+    blendXlm: 60,
+    defindexXlm: 40,
+    summary:
+      "60% Blend XLM + 40% DeFindex XLM. Stays 100% in native XLM across two instant-withdrawal venues, built for locking shares to borrow TRSS.",
+  },
+  {
+    name: "Pure Blend Lending",
+    symbol: "tLND",
+    blendUsdc: 60,
+    blendXlm: 40,
+    defindexXlm: 0,
+    summary:
+      "60% Blend USDC + 40% Blend XLM. Concentrates strictly in Blend lending reserves for direct pool yield and deep instant liquidity.",
+  },
 ] as const;
 
 function shortAddr(addr: string): string {
@@ -161,12 +186,20 @@ export function TrussDashboard() {
   const [txMessage, setTxMessage] = useState<string | null>(null);
   const [txExplorerUrl, setTxExplorerUrl] = useState<string | null>(null);
 
-  // Vault builder state
+  // Vault builder state (direct percentage number inputs, no sliders)
   const [vaultName, setVaultName] = useState("Balanced Multi-Venue");
   const [vaultSymbol, setVaultSymbol] = useState("tBAL");
-  const [blendUsdcPct, setBlendUsdcPct] = useState(50);
-  const [blendXlmPct, setBlendXlmPct] = useState(30);
-  const defindexXlmPct = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
+  const [selectedPresetSummary, setSelectedPresetSummary] = useState<string>(
+    STRATEGY_PRESETS[0].summary
+  );
+  const [blendUsdcInput, setBlendUsdcInput] = useState("50");
+  const [blendXlmInput, setBlendXlmInput] = useState("30");
+  const [defindexXlmInput, setDefindexXlmInput] = useState("20");
+
+  const blendUsdcPct = Math.max(0, Math.min(100, Number(blendUsdcInput) || 0));
+  const blendXlmPct = Math.max(0, Math.min(100, Number(blendXlmInput) || 0));
+  const defindexXlmPct = Math.max(0, Math.min(100, Number(defindexXlmInput) || 0));
+  const totalAllocationPct = blendUsdcPct + blendXlmPct + defindexXlmPct;
 
   // Deposit / Redeem quick inputs
   const [depositVaultId, setDepositVaultId] = useState("");
@@ -405,9 +438,9 @@ export function TrussDashboard() {
   async function handleCreateVault(e: React.FormEvent) {
     e.preventDefault();
     if (!walletAddress) return;
-    if (blendUsdcPct + blendXlmPct + defindexXlmPct !== 100) {
+    if (totalAllocationPct !== 100) {
       setTxState("error");
-      setTxMessage("Allocations must total 100%.");
+      setTxMessage(`Allocations must total 100% (currently ${totalAllocationPct}%).`);
       return;
     }
 
@@ -735,26 +768,28 @@ export function TrussDashboard() {
                   </div>
                 </div>
 
-                {/* User Metrics Grid (Strictly User-Owned Data with Skeleton Loading!) */}
+                {/* User Metrics Grid (Strictly User-Owned Data with Counter Animation & Skeletons) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
                   {[
                     {
                       label: "Your Vault Value",
-                      val: walletAddress
-                        ? `$${portfolio?.summary.totalVaultNavUsd ?? "0.00"}`
-                        : "$0.00",
+                      num: walletAddress ? Number(portfolio?.summary.totalVaultNavUsd ?? 0) : 0,
+                      prefix: "$",
                     },
                     {
                       label: "Wallet XLM",
-                      val: walletAddress ? portfolio?.balances.xlm ?? "0.00" : "0.00",
+                      num: walletAddress ? Number(portfolio?.balances.xlm ?? 0) : 0,
+                      prefix: "",
                     },
                     {
                       label: "Wallet TRSS",
-                      val: walletAddress ? portfolio?.balances.trss ?? "0.00" : "0.00",
+                      num: walletAddress ? Number(portfolio?.balances.trss ?? 0) : 0,
+                      prefix: "",
                     },
                     {
                       label: "Borrowed TRSS",
-                      val: walletAddress ? portfolio?.summary.totalDebtTrss ?? "0.00" : "0.00",
+                      num: walletAddress ? Number(portfolio?.summary.totalDebtTrss ?? 0) : 0,
+                      prefix: "",
                     },
                   ].map((m) => (
                     <div key={m.label}>
@@ -763,7 +798,7 @@ export function TrussDashboard() {
                         <div className="mt-2 h-8 w-28 rounded-lg bg-white/15 animate-pulse" />
                       ) : (
                         <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
-                          {m.val}
+                          <AnimatedNumber value={m.num} decimals={2} prefix={m.prefix} />
                         </div>
                       )}
                     </div>
@@ -780,7 +815,7 @@ export function TrussDashboard() {
                     ) : (
                       <ShieldCheck className="w-4 h-4 text-white/70 shrink-0" />
                     )}
-                    <span>{companionCaption}</span>
+                    <WriteOnText text={companionCaption} speedMs={14} startDelayMs={20} />
                   </div>
 
                   <div className="flex items-center gap-4 shrink-0">
@@ -827,17 +862,23 @@ export function TrussDashboard() {
             <div className="space-y-8">
               {/* Live Asset Prices */}
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-                {(marketData?.oracles ?? []).map((q) => (
-                  <div key={q.symbol} className="truss-card-light rounded-[20px] p-5 space-y-2">
-                    <div className="flex items-center justify-between text-[12px] text-[#646875]">
-                      <span className="font-medium">{q.symbol} / USD</span>
-                      <TrendingUp className="w-3.5 h-3.5 text-[#090A0D]" />
+                {(marketData?.oracles ?? []).map((q, idx) => (
+                  <RiseIn key={q.symbol} delayMs={idx * 70}>
+                    <div className="truss-card-light rounded-[20px] p-5 space-y-2">
+                      <div className="flex items-center justify-between text-[12px] text-[#646875]">
+                        <span className="font-medium">{q.symbol} / USD</span>
+                        <TrendingUp className="w-3.5 h-3.5 text-[#090A0D]" />
+                      </div>
+                      <div className="text-[24px] font-extrabold font-mono tracking-tight text-[#090A0D]">
+                        <AnimatedNumber
+                          value={Number(q.priceUsd)}
+                          decimals={q.symbol === "XLM" ? 4 : 2}
+                          prefix="$"
+                        />
+                      </div>
+                      <div className="text-[11.5px] text-[#767A87]">Live market rate</div>
                     </div>
-                    <div className="text-[24px] font-extrabold font-mono tracking-tight text-[#090A0D]">
-                      ${Number(q.priceUsd).toFixed(q.symbol === "XLM" ? 4 : 2)}
-                    </div>
-                    <div className="text-[11.5px] text-[#767A87]">Live market rate</div>
-                  </div>
+                  </RiseIn>
                 ))}
                 {!marketData &&
                   ["XLM", "USDC", "BTC", "ETH"].map((sym) => (
@@ -906,7 +947,11 @@ export function TrussDashboard() {
                             <td className="py-3.5 font-bold text-[#090A0D]">{r.symbol}</td>
                             <td className="py-3.5 text-[#525560]">Blend Lending</td>
                             <td className="py-3.5 text-right font-mono font-semibold text-[#090A0D]">
-                              {(r.utilizationBps / 100).toFixed(2)}%
+                              <AnimatedNumber
+                                value={r.utilizationBps / 100}
+                                decimals={2}
+                                suffix="%"
+                              />
                             </td>
                             <td className="py-3.5 text-right font-mono text-[#525560]">
                               {(r.collateralFactorBps / 100).toFixed(0)}%
@@ -951,19 +996,19 @@ export function TrussDashboard() {
                     {[
                       {
                         label: "TRSS Supply",
-                        val: formatStroops(marketData?.trssProtocol?.trssTotalSupply),
+                        num: Number(marketData?.trssProtocol?.trssTotalSupply ?? 0) / 1e7,
                       },
                       {
                         label: "Total Debt",
-                        val: formatStroops(marketData?.trssProtocol?.totalDebt),
+                        num: Number(marketData?.trssProtocol?.totalDebt ?? 0) / 1e7,
                       },
                       {
                         label: "Reserve XLM",
-                        val: formatStroops(marketData?.trssProtocol?.reserveXlmBalance),
+                        num: Number(marketData?.trssProtocol?.reserveXlmBalance ?? 0) / 1e7,
                       },
                       {
                         label: "Reserve USDC",
-                        val: formatStroops(marketData?.trssProtocol?.reserveBlendUsdcBalance),
+                        num: Number(marketData?.trssProtocol?.reserveBlendUsdcBalance ?? 0) / 1e7,
                       },
                     ].map((tile) => (
                       <div
@@ -975,7 +1020,7 @@ export function TrussDashboard() {
                           <div className="mt-2 h-6 w-20 rounded bg-black/[0.09] animate-pulse" />
                         ) : (
                           <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
-                            {tile.val}
+                            <AnimatedNumber value={tile.num} decimals={2} />
                           </div>
                         )}
                       </div>
@@ -1093,7 +1138,7 @@ export function TrussDashboard() {
                               Vault Value
                             </div>
                             <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
-                              ${v.navUsd}
+                              <AnimatedNumber value={Number(v.navUsd)} decimals={2} prefix="$" />
                             </div>
                           </div>
                         </div>
@@ -1119,46 +1164,72 @@ export function TrussDashboard() {
                           </div>
                         </div>
 
-                        {/* Deposit & Withdraw Controls */}
+                        {/* Deposit & Withdraw Controls with Max buttons */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                           <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min="1"
-                              step="1"
-                              value={depositVaultId === v.vaultId ? depositAmountXlm : "50"}
-                              onChange={(e) => {
-                                setDepositVaultId(v.vaultId);
-                                setDepositAmountXlm(e.target.value);
-                              }}
-                              className="w-28 rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
-                              placeholder="XLM"
-                            />
+                            <div className="relative flex items-center flex-1">
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={depositVaultId === v.vaultId ? depositAmountXlm : "50"}
+                                onChange={(e) => {
+                                  setDepositVaultId(v.vaultId);
+                                  setDepositAmountXlm(e.target.value);
+                                }}
+                                className="w-full rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-12 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                                placeholder="XLM"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const maxXlm = Math.max(
+                                    0,
+                                    Number(portfolio?.balances.xlm ?? 0) - 2
+                                  );
+                                  setDepositVaultId(v.vaultId);
+                                  setDepositAmountXlm(maxXlm.toFixed(2));
+                                }}
+                                className="absolute right-2.5 text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D]"
+                              >
+                                Max
+                              </button>
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleDeposit(v.vaultId)}
-                              className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white"
+                              className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" />
-                              <span>Deposit XLM</span>
+                              <span>Deposit</span>
                             </button>
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min="0.1"
-                              step="0.5"
-                              value={redeemSharesInput}
-                              onChange={(e) => setRedeemSharesInput(e.target.value)}
-                              className="w-28 rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
-                              placeholder="Shares"
-                            />
+                            <div className="relative flex items-center flex-1">
+                              <input
+                                type="number"
+                                min="0.1"
+                                step="0.5"
+                                value={redeemSharesInput}
+                                onChange={(e) => setRedeemSharesInput(e.target.value)}
+                                className="w-full rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-12 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                                placeholder="Shares"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setRedeemSharesInput(v.unlockedShares)}
+                                disabled={Number(v.unlockedShares) <= 0}
+                                className="absolute right-2.5 text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D] disabled:opacity-35"
+                              >
+                                Max
+                              </button>
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleRedeem(v)}
                               disabled={Number(v.unlockedShares) <= 0 || txState === "busy"}
-                              className="truss-btn-secondary py-1.5 px-2 text-[12.5px] font-semibold text-[#090A0D] disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="truss-btn-secondary py-1.5 px-2 text-[12.5px] font-semibold text-[#090A0D] disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                             >
                               <span>Withdraw</span>
                               <ArrowRight className="w-3.5 h-3.5" />
@@ -1182,23 +1253,35 @@ export function TrussDashboard() {
                     <h3 className="text-[17px] font-bold text-[#090A0D]">Create Strategy Vault</h3>
                   </div>
 
-                  {/* Quick Strategy Presets */}
-                  <div className="flex flex-wrap items-center gap-4 border-b border-black/[0.06] pb-3 text-[12px]">
-                    {STRATEGY_PRESETS.map((preset) => (
-                      <button
-                        key={preset.symbol}
-                        type="button"
-                        onClick={() => {
-                          setVaultName(preset.name);
-                          setVaultSymbol(preset.symbol);
-                          setBlendUsdcPct(preset.blendUsdc);
-                          setBlendXlmPct(preset.blendXlm);
-                        }}
-                        className="truss-underline py-0.5 font-semibold text-[#525560] hover:text-[#090A0D]"
-                      >
-                        {preset.name}
-                      </button>
-                    ))}
+                  {/* Quick Strategy Presets with Explanation */}
+                  <div className="space-y-3 border-b border-black/[0.06] pb-4">
+                    <div className="flex flex-wrap items-center gap-4 text-[12px]">
+                      {STRATEGY_PRESETS.map((preset) => (
+                        <button
+                          key={preset.symbol}
+                          type="button"
+                          data-active={vaultSymbol === preset.symbol ? "true" : "false"}
+                          onClick={() => {
+                            setVaultName(preset.name);
+                            setVaultSymbol(preset.symbol);
+                            setBlendUsdcInput(String(preset.blendUsdc));
+                            setBlendXlmInput(String(preset.blendXlm));
+                            setDefindexXlmInput(String(preset.defindexXlm));
+                            setSelectedPresetSummary(preset.summary);
+                          }}
+                          className={`truss-underline py-0.5 font-semibold ${
+                            vaultSymbol === preset.symbol
+                              ? "text-[#090A0D]"
+                              : "text-[#525560] hover:text-[#090A0D]"
+                          }`}
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[12px] leading-relaxed text-[#646875]">
+                      {selectedPresetSummary}
+                    </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -1224,74 +1307,147 @@ export function TrussDashboard() {
                   </div>
 
                   {/* Visual Monochrome Allocation Bar */}
-                  <div className="h-2.5 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
-                    <div
-                      style={{ width: `${blendUsdcPct}%` }}
-                      className="bg-[#090A0D] transition-all"
-                    />
-                    <div
-                      style={{ width: `${blendXlmPct}%` }}
-                      className="bg-[#525560] transition-all"
-                    />
-                    <div
-                      style={{ width: `${defindexXlmPct}%` }}
-                      className="bg-[#A0A4B0] transition-all"
-                    />
+                  <div className="space-y-2">
+                    <div className="h-2.5 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
+                      <div
+                        style={{
+                          width: `${Math.min(100, blendUsdcPct)}%`,
+                        }}
+                        className="bg-[#090A0D] transition-all"
+                      />
+                      <div
+                        style={{
+                          width: `${Math.min(100 - Math.min(100, blendUsdcPct), blendXlmPct)}%`,
+                        }}
+                        className="bg-[#525560] transition-all"
+                      />
+                      <div
+                        style={{
+                          width: `${Math.max(
+                            0,
+                            Math.min(
+                              100 - Math.min(100, blendUsdcPct + blendXlmPct),
+                              defindexXlmPct
+                            )
+                          )}%`,
+                        }}
+                        className="bg-[#A0A4B0] transition-all"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11.5px] font-mono">
+                      <span className="text-[#767A87]">Target Allocation Total</span>
+                      <span
+                        className={
+                          totalAllocationPct === 100
+                            ? "font-bold text-[#090A0D]"
+                            : "font-bold text-[#DC2626]"
+                        }
+                      >
+                        {totalAllocationPct}% / 100%
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Allocation Sliders */}
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-[12.5px]">
-                        <span className="font-medium text-[#090A0D]">Blend USDC Lending</span>
-                        <span className="font-mono font-bold">{blendUsdcPct}%</span>
+                  {/* Direct Percentage Number Text Inputs (No Sliders) */}
+                  <div className="space-y-3">
+                    {[
+                      {
+                        label: "Blend USDC Lending",
+                        hint: "Stablecoin lending yield",
+                        value: blendUsdcInput,
+                        onChange: (v: string) => {
+                          setBlendUsdcInput(v);
+                          setSelectedPresetSummary(
+                            "Custom allocation split across your chosen Stellar yield venues."
+                          );
+                        },
+                        onFillRemaining: () => {
+                          const rem = Math.max(0, 100 - blendXlmPct - defindexXlmPct);
+                          setBlendUsdcInput(String(rem));
+                        },
+                      },
+                      {
+                        label: "Blend XLM Lending",
+                        hint: "Native XLM lending pool",
+                        value: blendXlmInput,
+                        onChange: (v: string) => {
+                          setBlendXlmInput(v);
+                          setSelectedPresetSummary(
+                            "Custom allocation split across your chosen Stellar yield venues."
+                          );
+                        },
+                        onFillRemaining: () => {
+                          const rem = Math.max(0, 100 - blendUsdcPct - defindexXlmPct);
+                          setBlendXlmInput(String(rem));
+                        },
+                      },
+                      {
+                        label: "DeFindex Auto-Compound XLM",
+                        hint: "Automated compounding vault",
+                        value: defindexXlmInput,
+                        onChange: (v: string) => {
+                          setDefindexXlmInput(v);
+                          setSelectedPresetSummary(
+                            "Custom allocation split across your chosen Stellar yield venues."
+                          );
+                        },
+                        onFillRemaining: () => {
+                          const rem = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
+                          setDefindexXlmInput(String(rem));
+                        },
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-4 py-3 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-[12.5px] font-semibold text-[#090A0D]">
+                            {row.label}
+                          </div>
+                          <div className="text-[11px] text-[#767A87]">{row.hint}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={row.onFillRemaining}
+                            className="text-[10.5px] font-mono font-bold uppercase text-[#646875] hover:text-[#090A0D]"
+                            title="Fill remaining percentage to reach 100%"
+                          >
+                            Max
+                          </button>
+                          <div className="relative flex items-center">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={row.value}
+                              onChange={(e) => row.onChange(e.target.value)}
+                              className="w-20 rounded-[10px] border border-black/[0.12] bg-white pl-3 pr-7 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                            />
+                            <span className="pointer-events-none absolute right-2.5 text-[12px] font-mono text-[#767A87]">
+                              %
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={blendUsdcPct}
-                        onChange={(e) => {
-                          const next = Number(e.target.value);
-                          setBlendUsdcPct(next);
-                          if (next + blendXlmPct > 100) {
-                            setBlendXlmPct(100 - next);
-                          }
-                        }}
-                        className="w-full accent-[#090A0D]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-[12.5px]">
-                        <span className="font-medium text-[#090A0D]">Blend XLM Lending</span>
-                        <span className="font-mono font-bold">{blendXlmPct}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100 - blendUsdcPct}
-                        step={5}
-                        value={blendXlmPct}
-                        onChange={(e) => setBlendXlmPct(Number(e.target.value))}
-                        className="w-full accent-[#090A0D]"
-                      />
-                    </div>
-
-                    <div className="flex justify-between items-center rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-4 py-3 text-[12.5px]">
-                      <span className="font-medium text-[#525560]">DeFindex Auto-Compound XLM</span>
-                      <span className="font-mono font-bold text-[#090A0D]">{defindexXlmPct}%</span>
-                    </div>
+                    ))}
                   </div>
 
                   <button
                     type="submit"
-                    disabled={!walletAddress || txState === "busy"}
+                    disabled={!walletAddress || txState === "busy" || totalAllocationPct !== 100}
                     className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{walletAddress ? "Create Strategy Vault" : "Connect Wallet First"}</span>
+                    <span>
+                      {!walletAddress
+                        ? "Connect Wallet First"
+                        : totalAllocationPct !== 100
+                          ? `Adjust Weights to 100% (${totalAllocationPct}%)`
+                          : "Create Strategy Vault"}
+                    </span>
                   </button>
                 </form>
               </div>
@@ -1402,7 +1558,16 @@ export function TrussDashboard() {
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
-                          <span>TRSS Amount</span>
+                          <div className="flex items-center justify-between">
+                            <span>TRSS Amount</span>
+                            <button
+                              type="button"
+                              onClick={() => setTrssAmountInput(portfolio?.balances.trss ?? "0")}
+                              className="text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D]"
+                            >
+                              Max
+                            </button>
+                          </div>
                           <input
                             type="number"
                             min="0.1"
@@ -1447,9 +1612,28 @@ export function TrussDashboard() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
-                          <span>
-                            {borrowMode === "borrow" ? "Shares to Lock" : "Shares to Unlock"}
-                          </span>
+                          <div className="flex items-center justify-between">
+                            <span>
+                              {borrowMode === "borrow" ? "Shares to Lock" : "Shares to Unlock"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const selected = portfolio?.vaults.find(
+                                  (v) => v.vaultId === borrowVaultId
+                                );
+                                if (!selected) return;
+                                setLockSharesInput(
+                                  borrowMode === "borrow"
+                                    ? selected.unlockedShares
+                                    : selected.lockedShares
+                                );
+                              }}
+                              className="text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D]"
+                            >
+                              Max
+                            </button>
+                          </div>
                           <input
                             type="number"
                             min="0"
@@ -1460,9 +1644,40 @@ export function TrussDashboard() {
                           />
                         </label>
                         <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
-                          <span>
-                            {borrowMode === "borrow" ? "TRSS to Borrow" : "TRSS to Repay"}
-                          </span>
+                          <div className="flex items-center justify-between">
+                            <span>
+                              {borrowMode === "borrow" ? "TRSS to Borrow" : "TRSS to Repay"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const selected = portfolio?.vaults.find(
+                                  (v) => v.vaultId === borrowVaultId
+                                );
+                                if (!selected) return;
+                                if (borrowMode === "borrow") {
+                                  const sharesTotal =
+                                    Number(selected.lockedShares) +
+                                    (Number(lockSharesInput) || 0);
+                                  const safeTrss = Math.max(
+                                    0,
+                                    sharesTotal * Number(selected.sharePriceUsd) * 0.55 -
+                                      Number(selected.debtTrss)
+                                  );
+                                  setTrssAmountInput(safeTrss.toFixed(2));
+                                } else {
+                                  const maxRepay = Math.min(
+                                    Number(portfolio?.balances.trss ?? 0),
+                                    Number(selected.debtTrss)
+                                  );
+                                  setTrssAmountInput(maxRepay.toFixed(2));
+                                }
+                              }}
+                              className="text-[10.5px] font-mono font-bold uppercase text-[#525560] hover:text-[#090A0D]"
+                            >
+                              Max
+                            </button>
+                          </div>
                           <input
                             type="number"
                             min="0"
@@ -1514,19 +1729,38 @@ export function TrussDashboard() {
                     <span className="text-[12px] text-[#767A87]">Live Soroswap Routing</span>
                   </div>
 
-                  {/* Input Asset */}
+                  {/* Input Asset with Max button */}
                   <div className="rounded-2xl bg-[#F8F9FB] border border-black/[0.07] p-5 space-y-2.5">
-                    <div className="flex justify-between text-[12px] text-[#646875]">
+                    <div className="flex justify-between items-center text-[12px] text-[#646875]">
                       <span>You pay</span>
                       {walletAddress && (
-                        <span className="font-mono">
-                          Balance:{" "}
-                          {swapInKey === "XLM"
-                            ? portfolio?.balances.xlm
-                            : swapInKey === "USDC"
-                              ? portfolio?.balances.usdc
-                              : portfolio?.balances.trss}
-                        </span>
+                        <div className="flex items-center gap-2.5 font-mono">
+                          <span>
+                            Balance:{" "}
+                            {swapInKey === "XLM"
+                              ? portfolio?.balances.xlm
+                              : swapInKey === "USDC"
+                                ? portfolio?.balances.usdc
+                                : portfolio?.balances.trss}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rawBal =
+                                swapInKey === "XLM"
+                                  ? Math.max(0, Number(portfolio?.balances.xlm ?? 0) - 2)
+                                  : Number(
+                                      swapInKey === "USDC"
+                                        ? portfolio?.balances.usdc ?? 0
+                                        : portfolio?.balances.trss ?? 0
+                                    );
+                              setSwapAmount(rawBal.toFixed(2));
+                            }}
+                            className="text-[10.5px] font-bold uppercase text-[#090A0D] truss-underline"
+                          >
+                            Max
+                          </button>
+                        </div>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-3">

@@ -25,7 +25,7 @@ import {
   type MascotTone,
 } from "@/components/brand/TrussMascot";
 import { GitHubIcon } from "@/components/ui/GitHubIcon";
-import { ScrollReveal } from "@/components/ui/ScrollReveal";
+import { AnimatedNumber, RiseIn, WriteOnText } from "@/components/ui/MotionPrimitives";
 
 const LANDING_NAV_ITEMS = [
   { id: "how-it-works", label: "How it works" },
@@ -85,16 +85,6 @@ const REACTION_STATES: Array<{
     caption: "Signals when collateral health drops near safety thresholds or a price check pauses.",
   },
 ];
-
-function formatAmount(raw: string | undefined, decimals = 2): string {
-  if (!raw) return "...";
-  const num = Number(raw) / 1e7;
-  if (!Number.isFinite(num)) return "...";
-  return num.toLocaleString("en-US", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-}
 
 export function TrussLandingPage() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -257,57 +247,65 @@ export function TrussLandingPage() {
           className="bg-gradient-to-b from-[#F4F5F9] via-[#F1F3F8] to-[#EAECEF] pt-[128px] sm:pt-[148px] pb-0"
         >
           <div className="max-w-4xl mx-auto px-6 sm:px-8 text-center">
-            <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5">
-              Stellar Yield &amp; Liquidity
+            <div className="text-[12px] font-medium uppercase tracking-[0.18em] text-[#646875] mb-5 min-h-[18px]">
+              <WriteOnText text="STELLAR YIELD & LIQUIDITY" speedMs={32} startDelayMs={60} />
             </div>
 
-            <h1 className="text-[46px] sm:text-[66px] md:text-[76px] font-extrabold tracking-[-0.04em] leading-[1.02] text-[#090A0D]">
-              Your strategy.
-              <br />
-              Your liquidity.
-            </h1>
+            <RiseIn delayMs={60} distancePx={26}>
+              <h1 className="text-[46px] sm:text-[66px] md:text-[76px] font-extrabold tracking-[-0.04em] leading-[1.02] text-[#090A0D]">
+                Your strategy.
+                <br />
+                Your liquidity.
+              </h1>
+            </RiseIn>
 
-            <p className="mt-6 max-w-xl mx-auto text-[16px] sm:text-[18px] leading-[1.65] text-[#525560]">
-              Combine Stellar yield venues into one personal vault, then borrow TRSS liquidity
-              without selling or pausing your returns.
-            </p>
+            <RiseIn delayMs={150} distancePx={22}>
+              <p className="mt-6 max-w-xl mx-auto text-[16px] sm:text-[18px] leading-[1.65] text-[#525560]">
+                Combine Stellar yield venues into one personal vault, then borrow TRSS liquidity
+                without selling or pausing your returns.
+              </p>
+            </RiseIn>
 
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-6">
-              <Link
-                href="/app"
-                className="truss-btn-primary inline-flex items-center gap-2.5 bg-[#090A0D] px-7 py-3.5 text-[14px] font-semibold text-white shadow-[0_14px_30px_-12px_rgba(9,10,13,0.42)] hover:bg-[#1E2028]"
-              >
-                <Wallet className="w-4 h-4" />
-                <span>Launch TRUSS App</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
+            <RiseIn delayMs={230} distancePx={20}>
+              <div className="mt-9 flex flex-wrap items-center justify-center gap-6">
+                <Link
+                  href="/app"
+                  className="truss-btn-primary inline-flex items-center gap-2.5 bg-[#090A0D] px-7 py-3.5 text-[14px] font-semibold text-white shadow-[0_14px_30px_-12px_rgba(9,10,13,0.42)] hover:bg-[#1E2028]"
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>Launch TRUSS App</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
 
-              <button
-                type="button"
-                onClick={() => scrollToSection("how-it-works")}
-                className="truss-btn-secondary px-2 py-2.5 text-[14px] font-semibold text-[#090A0D]"
-              >
-                <span>See how it works</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection("how-it-works")}
+                  className="truss-btn-secondary px-2 py-2.5 text-[14px] font-semibold text-[#090A0D]"
+                >
+                  <span>See how it works</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
 
-            <p className="mt-5 text-[12px] text-[#767A87]">
-              Self-custodial on Stellar · Instant withdrawals · Live market pricing
-            </p>
+              <p className="mt-5 text-[12px] text-[#767A87]">
+                Self-custodial on Stellar · Instant withdrawals · Live market pricing
+              </p>
+            </RiseIn>
 
             {/* Hero Trio of Monochrome Companion Mascots */}
-            <div className="mt-12 sm:mt-14 flex items-end justify-center -space-x-6 sm:-space-x-8 pb-8">
-              <div className="transform -rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
-                <TrussMascot state="curious" tone="obsidian" size={148} />
+            <RiseIn delayMs={320} distancePx={30}>
+              <div className="mt-12 sm:mt-14 flex items-end justify-center -space-x-6 sm:-space-x-8 pb-8">
+                <div className="transform -rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
+                  <TrussMascot state="curious" tone="obsidian" size={148} />
+                </div>
+                <div className="relative z-10 transform transition-transform duration-300 hover:-translate-y-2">
+                  <TrussMascot state="idle" tone="silver" size={176} />
+                </div>
+                <div className="transform rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
+                  <TrussMascot state="celebrate" tone="titanium" size={148} />
+                </div>
               </div>
-              <div className="relative z-10 transform transition-transform duration-300 hover:-translate-y-2">
-                <TrussMascot state="idle" tone="silver" size={176} />
-              </div>
-              <div className="transform rotate-6 translate-y-2 transition-transform duration-300 hover:-translate-y-1.5">
-                <TrussMascot state="celebrate" tone="titanium" size={148} />
-              </div>
-            </div>
+            </RiseIn>
           </div>
         </section>
 
@@ -320,32 +318,38 @@ export function TrussLandingPage() {
           className="bg-[#090A0D] text-white border-y border-white/[0.08]"
         >
           <div className="max-w-6xl mx-auto px-6 sm:px-8 py-10 sm:py-12 grid grid-cols-2 lg:grid-cols-4 gap-y-8">
-            <div className="pr-6 lg:border-r border-white/15 space-y-2">
+            <RiseIn delayMs={0} className="pr-6 lg:border-r border-white/15 space-y-2">
               <Layers className="w-4 h-4 text-white/60" />
-              <div className="text-[28px] sm:text-[34px] font-bold tracking-tight font-mono">4</div>
+              <div className="text-[28px] sm:text-[34px] font-bold tracking-tight font-mono">
+                <AnimatedNumber value={4} decimals={0} durationMs={700} />
+              </div>
               <p className="text-[12.5px] text-[#A0A4B0] leading-snug">
                 Verified Stellar yield, swap, and pricing venues connected
               </p>
-            </div>
-            <div className="lg:px-6 lg:border-r border-white/15 space-y-2">
+            </RiseIn>
+            <RiseIn delayMs={90} className="lg:px-6 lg:border-r border-white/15 space-y-2">
               <TrendingUp className="w-4 h-4 text-white/60" />
               <div className="text-[28px] sm:text-[34px] font-bold tracking-tight font-mono">
-                {xlmOracle ? `$${Number(xlmOracle.priceUsd).toFixed(4)}` : "$0.12"}
+                <AnimatedNumber
+                  value={xlmOracle ? Number(xlmOracle.priceUsd) : 0.12}
+                  decimals={4}
+                  prefix="$"
+                />
               </div>
               <p className="text-[12.5px] text-[#A0A4B0] leading-snug">
                 Live XLM market rate synced continuously across every vault
               </p>
-            </div>
-            <div className="pr-6 lg:px-6 lg:border-r border-white/15 space-y-2">
+            </RiseIn>
+            <RiseIn delayMs={180} className="pr-6 lg:px-6 lg:border-r border-white/15 space-y-2">
               <Zap className="w-4 h-4 text-white/60" />
               <div className="text-[28px] sm:text-[34px] font-bold tracking-tight font-mono">
-                5s
+                <AnimatedNumber value={5} decimals={0} suffix="s" durationMs={750} />
               </div>
               <p className="text-[12.5px] text-[#A0A4B0] leading-snug">
                 Fast Stellar settlement with atomic one-click withdrawals
               </p>
-            </div>
-            <div className="lg:pl-6 space-y-2">
+            </RiseIn>
+            <RiseIn delayMs={270} className="lg:pl-6 space-y-2">
               <ShieldCheck className="w-4 h-4 text-white/60" />
               <div className="text-[28px] sm:text-[34px] font-bold tracking-tight font-mono">
                 Self-Custody
@@ -353,7 +357,7 @@ export function TrussLandingPage() {
               <p className="text-[12.5px] text-[#A0A4B0] leading-snug">
                 You keep full control of your keys and sign every action directly
               </p>
-            </div>
+            </RiseIn>
           </div>
         </section>
 
@@ -366,7 +370,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#FFFFFF] py-24 sm:py-32"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
             {/* Left Narrative Column */}
             <div className="lg:col-span-5 space-y-7">
               <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
@@ -467,7 +471,15 @@ export function TrussLandingPage() {
                       Share Price
                     </div>
                     <div className="text-[24px] font-extrabold font-mono tracking-tight text-[#090A0D]">
-                      {live?.deployedVault ? `$${live.deployedVault.sharePriceUsdFormatted}` : "$1.00"}
+                      <AnimatedNumber
+                        value={
+                          live?.deployedVault
+                            ? Number(live.deployedVault.sharePriceUsdFormatted)
+                            : 1.0
+                        }
+                        decimals={4}
+                        prefix="$"
+                      />
                     </div>
                   </div>
                 </div>
@@ -504,7 +516,15 @@ export function TrussLandingPage() {
                     <div className="mt-5 pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-[12px]">
                       <span className="text-[#767A87]">Pool utilization</span>
                       <span className="font-mono font-semibold text-[#090A0D]">
-                        {blendXlm ? `${(blendXlm.utilizationBps / 100).toFixed(1)}%` : "Active"}
+                        {blendXlm ? (
+                          <AnimatedNumber
+                            value={blendXlm.utilizationBps / 100}
+                            decimals={1}
+                            suffix="%"
+                          />
+                        ) : (
+                          "Active"
+                        )}
                       </span>
                     </div>
                   </button>
@@ -567,7 +587,7 @@ export function TrussLandingPage() {
                 </div>
               </div>
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -579,7 +599,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#F4F5F8] py-24 sm:py-28 border-t border-black/[0.04]"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
             <div className="max-w-xl space-y-4">
               <h2 className="text-[34px] sm:text-[44px] font-extrabold tracking-[-0.03em] leading-[1.08] text-[#090A0D]">
                 Start with the strategy.
@@ -645,7 +665,7 @@ export function TrussLandingPage() {
                 );
               })}
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -657,7 +677,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#F9FAFC] py-24 sm:py-32 border-t border-black/[0.04]"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
             <div className="lg:col-span-5 space-y-6">
               <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
                 <Coins className="w-3.5 h-3.5 text-[#090A0D]" />
@@ -704,9 +724,12 @@ export function TrussLandingPage() {
                   </div>
                 </div>
 
-                <p className="text-[24px] sm:text-[31px] font-bold tracking-[-0.025em] leading-[1.24] text-[#090A0D]">
-                  Your strategy shares keep compounding across Stellar while backing flexible
-                  dollar-targeted liquidity.
+                <p className="text-[24px] sm:text-[31px] font-bold tracking-[-0.025em] leading-[1.24] text-[#090A0D] min-h-[112px]">
+                  <WriteOnText
+                    text="Your strategy shares keep compounding across Stellar while backing flexible dollar-targeted liquidity."
+                    speedMs={18}
+                    startDelayMs={120}
+                  />
                 </p>
 
                 <p className="text-[14px] leading-relaxed text-[#646875]">
@@ -718,23 +741,35 @@ export function TrussLandingPage() {
                   <div>
                     <div className="text-[11.5px] text-[#767A87]">Stability Reserve (XLM)</div>
                     <div className="mt-1 font-mono font-bold text-[#090A0D]">
-                      {live?.trssProtocol
-                        ? `${formatAmount(live.trssProtocol.reserveXlmBalance, 2)} XLM`
-                        : "Active"}
+                      {live?.trssProtocol ? (
+                        <AnimatedNumber
+                          value={Number(live.trssProtocol.reserveXlmBalance) / 1e7}
+                          decimals={2}
+                          suffix=" XLM"
+                        />
+                      ) : (
+                        "Active"
+                      )}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11.5px] text-[#767A87]">Stability Reserve (USDC)</div>
                     <div className="mt-1 font-mono font-bold text-[#090A0D]">
-                      {live?.trssProtocol
-                        ? `${formatAmount(live.trssProtocol.reserveBlendUsdcBalance, 2)} USDC`
-                        : "Active"}
+                      {live?.trssProtocol ? (
+                        <AnimatedNumber
+                          value={Number(live.trssProtocol.reserveBlendUsdcBalance) / 1e7}
+                          decimals={2}
+                          suffix=" USDC"
+                        />
+                      ) : (
+                        "Active"
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -745,7 +780,7 @@ export function TrussLandingPage() {
           data-band-theme="dark"
           className="bg-[#090A0D] text-white py-24 sm:py-28"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             <div className="lg:col-span-5 space-y-6">
               <h2 className="text-[36px] sm:text-[44px] font-extrabold tracking-[-0.03em] leading-[1.08]">
                 One protocol.
@@ -821,7 +856,7 @@ export function TrussLandingPage() {
                 );
               })}
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -832,7 +867,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#FFFFFF] py-24 sm:py-28"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2.5 max-w-xl">
                 <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
@@ -910,7 +945,7 @@ export function TrussLandingPage() {
                 </div>
               ))}
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -921,7 +956,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#F6F7FA] py-24 sm:py-32 border-t border-black/[0.04]"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-14 items-center">
             <div className="lg:col-span-5 space-y-6">
               <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
                 <Globe className="w-3.5 h-3.5 text-[#090A0D]" />
@@ -1058,7 +1093,7 @@ export function TrussLandingPage() {
                 Always-on Stellar settlement · Fast finality
               </div>
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -1070,7 +1105,7 @@ export function TrussLandingPage() {
           data-band-theme="dark"
           className="bg-[#090A0D] text-white py-24 sm:py-32"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 space-y-12">
             <div className="max-w-xl space-y-3">
               <div className="inline-flex items-center gap-2 text-[12px] font-medium uppercase tracking-[0.16em] text-[#8E93A2]">
                 <ShieldCheck className="w-3.5 h-3.5 text-white" />
@@ -1204,7 +1239,7 @@ export function TrussLandingPage() {
                 </div>
               </div>
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -1216,7 +1251,7 @@ export function TrussLandingPage() {
           data-band-theme="light"
           className="bg-[#F4F5F8] py-24 sm:py-28"
         >
-          <ScrollReveal className="max-w-6xl mx-auto px-6 sm:px-8 space-y-10">
+          <RiseIn className="max-w-6xl mx-auto px-6 sm:px-8 space-y-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="space-y-2">
                 <div className="text-[12px] font-medium uppercase tracking-[0.16em] text-[#767A87]">
@@ -1271,7 +1306,7 @@ export function TrussLandingPage() {
                 Select any state above to preview its animation
               </span>
             </div>
-          </ScrollReveal>
+          </RiseIn>
         </section>
 
         {/* ==================================================================
@@ -1287,8 +1322,8 @@ export function TrussLandingPage() {
               <div className="text-[12px] uppercase tracking-[0.16em] text-[#8E93A2]">
                 Ready On Stellar Testnet
               </div>
-              <h2 className="text-[30px] sm:text-[38px] font-extrabold tracking-[-0.03em] leading-tight">
-                Your next strategy starts here.
+              <h2 className="text-[30px] sm:text-[38px] font-extrabold tracking-[-0.03em] leading-tight min-h-[46px]">
+                <WriteOnText text="Your next strategy starts here." speedMs={28} startDelayMs={80} />
               </h2>
             </div>
 
