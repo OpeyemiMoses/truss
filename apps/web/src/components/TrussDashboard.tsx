@@ -1,653 +1,1451 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   getAddress,
   getNetworkDetails,
   isConnected,
   requestAccess,
+  signTransaction,
 } from "@stellar/freighter-api";
 import {
-  DEFAULT_TESTNET_EXPLORER_BASE_URL,
-  DEFAULT_TESTNET_FRIENDBOT_URL,
+  AlertTriangle,
+  ArrowDownUp,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Clock,
+  Coins,
+  Layers,
+  LayoutGrid,
+  Lock,
+  LogOut,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import {
+  DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   STELLAR_TESTNET_PASSPHRASE,
   VERIFIED_TESTNET_PROTOCOLS,
   VERIFIED_TESTNET_TOKENS,
-  assertTestnetWalletNetwork,
-  buildTestnetExplorerContractUrl,
   type LiveTestnetOverview,
 } from "@truss/stellar";
-import { formatBaseUnits } from "@truss/schemas";
+import { TrussLockup } from "@/components/brand/TrussLogo";
+import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
+import { GitHubIcon } from "@/components/ui/GitHubIcon";
 
-type NavSection =
-  | "Overview"
-  | "Strategies"
-  | "Transactions"
-  | "Borrow"
-  | "Analytics"
-  | "Settings"
-  | "Admin";
+type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
 
-const NAV_ITEMS: NavSection[] = [
-  "Overview",
-  "Strategies",
-  "Transactions",
-  "Borrow",
-  "Analytics",
-  "Settings",
-  "Admin",
+interface UserVaultItem {
+  vaultId: string;
+  name: string;
+  symbol: string;
+  navUsd: string;
+  sharePriceUsd: string;
+  unlockedShares: string;
+  unlockedSharesRaw: string;
+  lockedShares: string;
+  lockedSharesRaw: string;
+  debtTrss: string;
+  borrowCapacityTrss: string;
+  healthFactor: string | null;
+  liquidatable: boolean;
+  collateralEligible: boolean;
+  positions: Array<{
+    protocol: string;
+    asset: string;
+    weightPct: number;
+    deployed: string;
+  }>;
+}
+
+interface UserActivityItem {
+  id: string;
+  title: string;
+  detail: string;
+  timestamp: string;
+  txHash: string;
+  successful: boolean;
+  explorerUrl: string;
+}
+
+interface WalletPortfolioResponse {
+  address: string;
+  funded: boolean;
+  balances: { xlm: string; usdc: string; trss: string };
+  summary: {
+    totalVaultNavUsd: string;
+    totalDebtTrss: string;
+    activeVaultCount: number;
+    hasLockedCollateral: boolean;
+    hasLowHealth: boolean;
+  };
+  vaults: UserVaultItem[];
+  activities: UserActivityItem[];
+}
+
+interface SwapQuoteData {
+  amountIn: string;
+  expectedAmountOut: string;
+  minAmountOut: string;
+  hopCount: number;
+  pathLabels: string[];
+  priceImpactBps: number;
+}
+
+const APP_TABS: Array<{ id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "vaults", label: "Vaults", icon: Layers },
+  { id: "borrow", label: "Borrow", icon: Coins },
+  { id: "swap", label: "Swap", icon: ArrowLeftRight },
+  { id: "activity", label: "Activity", icon: Clock },
 ];
 
+const SWAP_ASSETS = [
+  { key: "XLM", label: "XLM", id: VERIFIED_TESTNET_TOKENS.XLM.contractId },
+  { key: "USDC", label: "USDC", id: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId },
+  { key: "TRSS", label: "TRSS", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken },
+] as const;
+
 function shortAddr(addr: string): string {
-  if (addr.length <= 14) return addr;
-  return `${addr.slice(0, 6)}...${addr.slice(-6)}`;
+  return `${addr.slice(0, 5)}...${addr.slice(-4)}`;
+}
+
+function formatRelativeTime(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
 export function TrussDashboard() {
-  const [activeNav, setActiveNav] = useState<NavSection>("Overview");
-  const [liveData, setLiveData] = useState<LiveTestnetOverview | null>(null);
-  const [rpcError, setRpcError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [marketData, setMarketData] = useState<LiveTestnetOverview | null>(null);
 
+  // Connected user wallet state
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
-  const [walletNetwork, setWalletNetwork] = useState<string | null>(null);
   const [walletError, setWalletError] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState<boolean>(false);
+  const [portfolio, setPortfolio] = useState<WalletPortfolioResponse | null>(null);
+  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
 
-  async function refreshLiveState() {
-    setLoading(true);
-    setRpcError(null);
-    try {
-      const res = await fetch("/api/live-testnet", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || "Stellar Testnet RPC query failed");
-      }
-      setLiveData(data as LiveTestnetOverview);
-    } catch (err) {
-      setRpcError(err instanceof Error ? err.message : "Failed to load Stellar Testnet data");
-    } finally {
-      setLoading(false);
-    }
-  }
+  // Live transaction status driving reactive companion state
+  const [txState, setTxState] = useState<"idle" | "busy" | "confirmed" | "error">("idle");
+  const [txMessage, setTxMessage] = useState<string | null>(null);
+  const [txExplorerUrl, setTxExplorerUrl] = useState<string | null>(null);
 
+  // Vault builder state
+  const [vaultName, setVaultName] = useState("My Balanced Vault");
+  const [vaultSymbol, setVaultSymbol] = useState("tBAL");
+  const [blendUsdcPct, setBlendUsdcPct] = useState(50);
+  const [blendXlmPct, setBlendXlmPct] = useState(30);
+  const defindexXlmPct = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
+
+  // Deposit / Redeem quick inputs
+  const [depositVaultId, setDepositVaultId] = useState("");
+  const [depositAmountXlm, setDepositAmountXlm] = useState("50");
+
+  // Borrow / Repay state
+  const [borrowVaultId, setBorrowVaultId] = useState("");
+  const [borrowMode, setBorrowMode] = useState<"borrow" | "repay">("borrow");
+  const [lockSharesInput, setLockSharesInput] = useState("10");
+  const [trssAmountInput, setTrssAmountInput] = useState("5");
+
+  // Swap state
+  const [swapInKey, setSwapInKey] = useState<"XLM" | "USDC" | "TRSS">("XLM");
+  const [swapOutKey, setSwapOutKey] = useState<"XLM" | "USDC" | "TRSS">("USDC");
+  const [swapAmount, setSwapAmount] = useState("10");
+  const [swapQuote, setSwapQuote] = useState<SwapQuoteData | null>(null);
+  const [quotingSwap, setQuotingSwap] = useState(false);
+
+  // Load live market prices (public reference data, NOT user activity)
   useEffect(() => {
-    void refreshLiveState();
+    fetch("/api/live-testnet", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: LiveTestnetOverview | null) => {
+        if (data && data.network === "TESTNET") {
+          setMarketData(data);
+        }
+      })
+      .catch(() => {});
   }, []);
 
+  // Load strictly THIS connected user's portfolio & activity
+  const loadUserPortfolio = useCallback(async (address: string) => {
+    setLoadingPortfolio(true);
+    try {
+      const res = await fetch(`/api/wallet/${address}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Unable to load wallet portfolio.");
+      const data = (await res.json()) as WalletPortfolioResponse;
+      setPortfolio(data);
+      if (data.vaults.length > 0) {
+        setDepositVaultId((prev) => prev || data.vaults[0].vaultId);
+        setBorrowVaultId((prev) => prev || data.vaults[0].vaultId);
+      }
+    } catch (err) {
+      setWalletError(err instanceof Error ? err.message : "Could not load wallet data.");
+    } finally {
+      setLoadingPortfolio(false);
+    }
+  }, []);
+
+  // Restore existing Freighter connection if already authorized on Testnet
+  useEffect(() => {
+    (async () => {
+      try {
+        const conn = await isConnected();
+        if (!conn.isConnected) return;
+        const net = await getNetworkDetails();
+        if (net.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) return;
+        const addr = await getAddress();
+        if (addr.address) {
+          setWalletAddress(addr.address);
+          loadUserPortfolio(addr.address);
+        }
+      } catch {
+        // Silent restore check
+      }
+    })();
+  }, [loadUserPortfolio]);
+
+  // Live Soroswap quote on Swap tab
+  useEffect(() => {
+    if (activeTab !== "swap") return;
+    if (swapInKey === swapOutKey) {
+      setSwapQuote(null);
+      return;
+    }
+    const parsed = Number(swapAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setSwapQuote(null);
+      return;
+    }
+
+    const tokenIn = SWAP_ASSETS.find((a) => a.key === swapInKey)?.id;
+    const tokenOut = SWAP_ASSETS.find((a) => a.key === swapOutKey)?.id;
+    if (!tokenIn || !tokenOut) return;
+
+    const timer = setTimeout(async () => {
+      setQuotingSwap(true);
+      try {
+        const raw = BigInt(Math.round(parsed * 1e7)).toString();
+        const res = await fetch(
+          `/api/swap-quote?tokenIn=${tokenIn}&tokenOut=${tokenOut}&amountIn=${raw}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const q = (await res.json()) as SwapQuoteData;
+          setSwapQuote(q);
+        } else {
+          setSwapQuote(null);
+        }
+      } catch {
+        setSwapQuote(null);
+      } finally {
+        setQuotingSwap(false);
+      }
+    }, 320);
+
+    return () => clearTimeout(timer);
+  }, [activeTab, swapInKey, swapOutKey, swapAmount]);
+
   async function handleConnectWallet() {
-    setConnecting(true);
     setWalletError(null);
+    setTxMessage(null);
     try {
       const conn = await isConnected();
       if (!conn.isConnected) {
-        throw new Error(
-          "Freighter browser extension not detected. Install Freighter and switch it to Stellar Testnet."
-        );
+        setWalletError("Freighter wallet extension was not detected. Install Freighter to continue.");
+        return;
       }
-
       const access = await requestAccess();
       if (access.error) {
-        throw new Error(access.error);
+        setWalletError(String(access.error));
+        return;
       }
-
       const net = await getNetworkDetails();
-      if (net.error) {
-        throw new Error(net.error);
+      if (net.networkPassphrase !== STELLAR_TESTNET_PASSPHRASE) {
+        setWalletError("Please switch your Freighter wallet to Stellar Testnet and reconnect.");
+        return;
       }
-
-      // Fail-closed guard: hard-block any wallet not on Stellar Testnet.
-      assertTestnetWalletNetwork({
-        network: net.network,
-        networkPassphrase: net.networkPassphrase,
-      });
-
       const addr = await getAddress();
-      if (addr.error || !addr.address) {
-        throw new Error(addr.error || "Unable to read wallet address");
+      if (!addr.address) {
+        setWalletError("No Stellar account returned by Freighter.");
+        return;
       }
-
       setWalletAddress(addr.address);
-      setWalletNetwork(net.network);
+      await loadUserPortfolio(addr.address);
     } catch (err) {
-      setWalletAddress(null);
-      setWalletNetwork(null);
-      setWalletError(err instanceof Error ? err.message : "Wallet connection failed");
-    } finally {
-      setConnecting(false);
+      setWalletError(err instanceof Error ? err.message : "Failed to connect Freighter.");
     }
   }
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      {/* Persistent Stellar Testnet Warning Bar */}
-      <div className="border-b border-amber-500/30 bg-amber-950/40 px-6 py-2 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center rounded bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 font-mono font-semibold text-amber-300 tracking-wide">
-            STELLAR TESTNET ONLY
-          </span>
-          <span>
-            Stellar Testnet environment. Testnet TRSS has no real monetary value and is not
-            redeemable for real USD.
-          </span>
-        </div>
-        <span className="font-mono text-[11px] text-amber-300/80">
-          Passphrase: {STELLAR_TESTNET_PASSPHRASE}
-        </span>
-      </div>
+  function handleDisconnectWallet() {
+    setWalletAddress(null);
+    setPortfolio(null);
+    setWalletError(null);
+    setTxState("idle");
+    setTxMessage(null);
+    setTxExplorerUrl(null);
+  }
 
-      {/* Main Header */}
-      <header className="border-b border-slate-800/80 bg-[#0c0f15] px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-semibold tracking-tight text-white">TRUSS</span>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 border border-slate-700 rounded px-1.5 py-0.5">
-                Soroban Protocol v{liveData?.protocolVersion ?? 30}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Personal Yield Strategies &amp; TRSS Collateral Liquidity
-            </p>
+  async function handleFriendbotFund() {
+    if (!walletAddress) return;
+    setTxState("busy");
+    setTxMessage("Requesting Testnet XLM for your account...");
+    setTxExplorerUrl(null);
+    try {
+      const res = await fetch(`https://friendbot.stellar.org/?addr=${walletAddress}`);
+      if (!res.ok) {
+        throw new Error("Account may already be funded or Testnet faucet is busy.");
+      }
+      setTxState("confirmed");
+      setTxMessage("Testnet XLM received. Your wallet is funded and ready.");
+      await loadUserPortfolio(walletAddress);
+    } catch (err) {
+      setTxState("error");
+      setTxMessage(err instanceof Error ? err.message : "Unable to fund account.");
+    }
+  }
+
+  async function executeWalletAction(
+    payload: Record<string, unknown>,
+    pendingLabel: string,
+    successLabel: string
+  ) {
+    if (!walletAddress) {
+      setWalletError("Connect your Freighter wallet first.");
+      return;
+    }
+    setTxState("busy");
+    setTxMessage(pendingLabel);
+    setTxExplorerUrl(null);
+    setWalletError(null);
+
+    try {
+      const buildRes = await fetch("/api/tx/build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const built = await buildRes.json();
+      if (!buildRes.ok) {
+        throw new Error(built.message || "Unable to prepare transaction.");
+      }
+
+      setTxMessage("Waiting for your approval in Freighter...");
+      const signed = await signTransaction(built.unsignedXdr, {
+        networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+        address: walletAddress,
+      });
+      if (signed.error || !signed.signedTxXdr) {
+        throw new Error(signed.error || "Signature was cancelled in Freighter.");
+      }
+
+      setTxMessage("Confirming on Stellar...");
+      const submitRes = await fetch("/api/tx/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signedXdr: signed.signedTxXdr }),
+      });
+      const submitted = await submitRes.json();
+      if (!submitRes.ok || submitted.status !== "SUCCESS") {
+        throw new Error(submitted.message || "Transaction did not confirm.");
+      }
+
+      setTxState("confirmed");
+      setTxMessage(successLabel);
+      setTxExplorerUrl(submitted.explorerUrl ?? null);
+      await loadUserPortfolio(walletAddress);
+    } catch (err) {
+      setTxState("error");
+      setTxMessage(err instanceof Error ? err.message : "Action could not be completed.");
+    }
+  }
+
+  async function handleCreateVault(e: React.FormEvent) {
+    e.preventDefault();
+    if (!walletAddress) return;
+    if (blendUsdcPct + blendXlmPct + defindexXlmPct !== 100) {
+      setTxState("error");
+      setTxMessage("Allocations must total 100%.");
+      return;
+    }
+
+    const allocations: Array<{
+      adapter: string;
+      venue: string;
+      asset: string;
+      targetBps: number;
+    }> = [];
+    if (blendUsdcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+        targetBps: blendUsdcPct * 100,
+      });
+    }
+    if (blendXlmPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        targetBps: blendXlmPct * 100,
+      });
+    }
+    if (defindexXlmPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.defindex.xlmVault,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        targetBps: defindexXlmPct * 100,
+      });
+    }
+
+    await executeWalletAction(
+      {
+        type: "create_strategy_vault",
+        sourceAddress: walletAddress,
+        name: vaultName.trim() || "My TRUSS Vault",
+        symbol: vaultSymbol.trim().toUpperCase() || "tSTRAT",
+        baseAsset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        riskClass: 1,
+        allocations,
+      },
+      "Preparing your personal strategy vault...",
+      "Strategy vault created on Stellar."
+    );
+  }
+
+  async function handleDeposit() {
+    if (!walletAddress || !depositVaultId) return;
+    const amt = Number(depositAmountXlm);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setTxState("error");
+      setTxMessage("Enter a valid deposit amount.");
+      return;
+    }
+    await executeWalletAction(
+      {
+        type: "vault_deposit",
+        sourceAddress: walletAddress,
+        vaultId: depositVaultId,
+        asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
+        amount: BigInt(Math.round(amt * 1e7)).toString(),
+        minSharesOut: "1",
+      },
+      "Preparing deposit...",
+      `Deposited ${amt} XLM into your vault.`
+    );
+  }
+
+  async function handleBorrowOrRepay(e: React.FormEvent) {
+    e.preventDefault();
+    if (!walletAddress || !borrowVaultId) return;
+    const sharesAmt = Number(lockSharesInput);
+    const trssAmt = Number(trssAmountInput);
+    if (!Number.isFinite(sharesAmt) || !Number.isFinite(trssAmt)) return;
+
+    if (borrowMode === "borrow") {
+      await executeWalletAction(
+        {
+          type: "cdp_lock_and_borrow",
+          sourceAddress: walletAddress,
+          vaultId: borrowVaultId,
+          shares: BigInt(Math.round(sharesAmt * 1e7)).toString(),
+          trssAmount: BigInt(Math.round(trssAmt * 1e7)).toString(),
+        },
+        "Preparing collateral lock & TRSS borrow...",
+        `Borrowed ${trssAmt} TRSS against your vault shares.`
+      );
+    } else {
+      await executeWalletAction(
+        {
+          type: "cdp_repay_and_release",
+          sourceAddress: walletAddress,
+          vaultId: borrowVaultId,
+          trssAmount: BigInt(Math.round(trssAmt * 1e7)).toString(),
+          releaseShares: BigInt(Math.round(sharesAmt * 1e7)).toString(),
+        },
+        "Preparing TRSS repayment & collateral unlock...",
+        `Repaid ${trssAmt} TRSS and unlocked your shares.`
+      );
+    }
+  }
+
+  // Derive live reactive Companion Mascot state directly from the user's real state
+  const companionState: MascotState = (() => {
+    if (walletError || txState === "error" || portfolio?.summary.hasLowHealth) return "alert";
+    if (txState === "busy" || loadingPortfolio || quotingSwap) return "curious";
+    if (txState === "confirmed") return "celebrate";
+    if (!walletAddress) return "curious";
+    if (!portfolio || portfolio.summary.activeVaultCount === 0) return "sleeping";
+    if (portfolio.summary.hasLockedCollateral) return "locked";
+    return "idle";
+  })();
+
+  const companionCaption = (() => {
+    if (walletError) return walletError;
+    if (txMessage) return txMessage;
+    if (!walletAddress) {
+      return "Connect your Freighter wallet to view your personal balances, vaults, and activity.";
+    }
+    if (portfolio && !portfolio.funded) {
+      return "This Stellar Testnet wallet has no balance yet. Fund it with Testnet XLM to get started.";
+    }
+    if (portfolio && portfolio.summary.hasLowHealth) {
+      return "One of your collateral positions is approaching its safety threshold. Consider repaying TRSS.";
+    }
+    if (portfolio && portfolio.summary.activeVaultCount === 0) {
+      return "Your account is connected and quiet. Create your first yield vault whenever you are ready.";
+    }
+    if (portfolio?.summary.hasLockedCollateral) {
+      return "Your locked vault shares are protected and continuing to earn yield while backing TRSS.";
+    }
+    return "Your vaults are active and synced with live Stellar balances.";
+  })();
+
+  return (
+    <div className="relative h-screen w-full overflow-hidden bg-[#F4F5F8] text-[#090A0D]">
+      {/* ====================================================================
+          TRANSPARENT FIXED STICKY NAVBAR (CENTERED APP NAVIGATION, NO PILLS)
+         ==================================================================== */}
+      <header className="fixed top-0 inset-x-0 z-50 bg-transparent pointer-events-none">
+        <div className="max-w-6xl mx-auto px-6 sm:px-8 h-[82px] grid grid-cols-[1fr_auto_1fr] items-center">
+          {/* Left: Official TRUSS Lockup back to Landing Page */}
+          <div className="flex items-center pointer-events-auto">
+            <Link href="/" className="inline-flex items-center" aria-label="Back to TRUSS Home">
+              <TrussLockup
+                markSize={25}
+                wordmarkHeight={17}
+                surface="light"
+                cutColor="#F4F5F8"
+              />
+            </Link>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-1">
-            {NAV_ITEMS.map((item) => (
-              <button
-                key={item}
-                onClick={() => setActiveNav(item)}
-                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                  activeNav === item
-                    ? "bg-slate-800 text-white border border-slate-700"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => void refreshLiveState()}
-            className="px-3 py-1.5 rounded border border-slate-700 bg-slate-900 text-xs text-slate-300 hover:bg-slate-800 transition-colors"
+          {/* Center: Dashboard Navigation (No Transparency Tab, Animated Blue Underline) */}
+          <nav
+            aria-label="App navigation"
+            className="hidden md:flex items-center justify-center gap-7 pointer-events-auto"
           >
-            {loading ? "Syncing RPC..." : "Refresh Live RPC"}
-          </button>
+            {APP_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-active={active ? "true" : "false"}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`truss-blue-underline py-1 text-[13.5px] font-medium transition-colors ${
+                    active ? "text-[#090A0D] font-semibold" : "text-[#525560] hover:text-[#090A0D]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          {walletAddress ? (
-            <div className="flex items-center gap-2 rounded border border-emerald-500/40 bg-emerald-950/30 px-3 py-1.5 text-xs">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              <span className="font-mono text-emerald-200">{shortAddr(walletAddress)}</span>
-              <span className="text-[10px] font-mono uppercase text-emerald-400">
-                {walletNetwork}
-              </span>
-            </div>
-          ) : (
-            <button
-              onClick={() => void handleConnectWallet()}
-              disabled={connecting}
-              className="px-4 py-1.5 rounded bg-slate-100 text-slate-950 text-xs font-semibold hover:bg-white transition-colors disabled:opacity-60"
+          {/* Right: GitHub Icon + Softly Squared Wallet Action */}
+          <div className="flex items-center justify-end gap-5 pointer-events-auto">
+            <a
+              href="https://github.com/OpeyemiMoses/truss"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="TRUSS GitHub"
+              className="truss-blue-underline py-1 text-[#4A4E59] hover:text-[#090A0D]"
             >
-              {connecting ? "Verifying Testnet..." : "Connect Testnet Wallet"}
-            </button>
-          )}
+              <GitHubIcon size={18} />
+            </a>
+
+            {walletAddress ? (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => loadUserPortfolio(walletAddress)}
+                  className="truss-btn-secondary px-1.5 py-1.5 text-[12.5px] font-mono font-semibold text-[#090A0D]"
+                  title="Refresh your balances"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>{shortAddr(walletAddress)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnectWallet}
+                  aria-label="Disconnect wallet"
+                  className="truss-blue-underline py-1 text-[#646875] hover:text-[#090A0D]"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleConnectWallet}
+                className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#1E2028]"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>Connect Wallet</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Wallet Guard Alert */}
-      {walletError && (
-        <div className="mx-6 mt-4 rounded border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
-          <strong className="font-semibold">Fail-Closed Network Guard:</strong> {walletError}
-        </div>
-      )}
-
-      {/* RPC Error Alert */}
-      {rpcError && (
-        <div className="mx-6 mt-4 rounded border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
-          <strong className="font-semibold">Stellar Testnet RPC Error:</strong> {rpcError}
-        </div>
-      )}
-
-      {/* Main Content */}
-      <main className="flex-1 px-6 py-6 max-w-7xl w-full mx-auto space-y-6">
-        {/* Live Chain Telemetry Strip */}
-        <section className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Stellar Testnet Ledger
-            </div>
-            <div className="mt-1 text-xl font-mono font-semibold text-white">
-              {liveData ? liveData.latestLedger.toLocaleString() : "..."}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 font-mono">
-              {liveData ? `Updated ${new Date(liveData.fetchedAt).toLocaleTimeString()}` : "Reading live RPC"}
-            </div>
+      {/* ====================================================================
+          MASKED SCROLL VIEWPORT (ELEMENTS SCROLLING UP FADE TO 0 OPACITY)
+         ==================================================================== */}
+      <div className="truss-scroll-viewport">
+        <main className="max-w-6xl mx-auto px-6 sm:px-8 pt-[112px] pb-24 space-y-8">
+          {/* Mobile Tab Bar */}
+          <div className="flex md:hidden items-center justify-center gap-5 overflow-x-auto pb-2 border-b border-black/[0.06]">
+            {APP_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-active={active ? "true" : "false"}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`truss-blue-underline py-1.5 text-[13px] font-medium shrink-0 ${
+                    active ? "text-[#090A0D] font-semibold" : "text-[#525560]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Reflector XLM / USD (Live)
-            </div>
-            <div className="mt-1 text-xl font-mono font-semibold text-white">
-              {liveData
-                ? `$${liveData.oracles.find((o) => o.symbol === "XLM")?.priceUsd ?? "N/A"}`
-                : "..."}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 font-mono">
-              {liveData
-                ? `Age: ${liveData.oracles.find((o) => o.symbol === "XLM")?.ageSeconds ?? 0}s (SEP-40)`
-                : "Querying Reflector"}
-            </div>
-          </div>
+          {/* ================================================================
+              OBSIDIAN HERO PORTFOLIO BANNER + LIVE REACTIVE COMPANION
+             ================================================================ */}
+          <section className="rounded-[24px] bg-[#090A0D] text-white p-7 sm:p-9 shadow-[0_24px_54px_-24px_rgba(9,10,13,0.45)]">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+              <div className="space-y-6 flex-1">
+                <div className="flex items-center gap-2.5 text-[12px] uppercase tracking-[0.16em] text-[#8E93A2]">
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
+                  <span>{walletAddress ? "Your Personal Portfolio" : "TRUSS Workspace"}</span>
+                </div>
 
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Reflector USDC / USD (Live)
-            </div>
-            <div className="mt-1 text-xl font-mono font-semibold text-white">
-              {liveData
-                ? `$${liveData.oracles.find((o) => o.symbol === "USDC")?.priceUsd ?? "N/A"}`
-                : "..."}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 font-mono">
-              {liveData
-                ? `Age: ${liveData.oracles.find((o) => o.symbol === "USDC")?.ageSeconds ?? 0}s (SEP-40)`
-                : "Querying Reflector"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Active Section
-            </div>
-            <div className="mt-1 text-xl font-semibold text-white">{activeNav}</div>
-            <div className="mt-1 text-[11px] text-emerald-400 font-mono">
-              Soroban Testnet RPC
-            </div>
-          </div>
-        </section>
-
-        {/* Live TRSS Liquidity & CDP Protocol State */}
-        {liveData?.trssProtocol && (
-          <section className="rounded-lg border border-sky-500/30 bg-[#0d121a] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white">
-                    Live TRSS Collateralized Debt &amp; Stability Protocol (Stellar Testnet)
-                  </h2>
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    Testnet Asset | No Real USD Value
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-400 font-mono">
-                  TRSS Token:{" "}
-                  <a
-                    href={buildTestnetExplorerContractUrl(liveData.trssProtocol.trssTokenContractId)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline"
-                  >
-                    {shortAddr(liveData.trssProtocol.trssTokenContractId)}
-                  </a>{" "}
-                  | CDP Engine:{" "}
-                  <a
-                    href={buildTestnetExplorerContractUrl(liveData.trssProtocol.trssCdpContractId)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline"
-                  >
-                    {shortAddr(liveData.trssProtocol.trssCdpContractId)}
-                  </a>
-                </p>
-              </div>
-              <span className="text-[11px] font-mono text-emerald-300">
-                Permissionless Liquidation &amp; Reserve Redemption Live
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  TRSS Circulating Supply
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  {formatBaseUnits(liveData.trssProtocol.trssTotalSupply, 7, 4)} TRSS
-                </div>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Total Protocol Debt
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  {formatBaseUnits(liveData.trssProtocol.totalDebt, 7, 4)} TRSS
-                </div>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  On-Chain Stability Reserves
-                </div>
-                <div className="mt-1 text-sm font-mono font-semibold text-white">
-                  {formatBaseUnits(liveData.trssProtocol.reserveXlmBalance, 7, 2)} XLM /{" "}
-                  {formatBaseUnits(liveData.trssProtocol.reserveBlendUsdcBalance, 7, 2)} USDC
-                </div>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Recognized Bad Debt
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-emerald-400">
-                  {formatBaseUnits(liveData.trssProtocol.badDebt, 7, 4)} TRSS
-                </div>
-              </div>
-            </div>
-
-            {liveData.trssProtocol.pegMarkets.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {liveData.trssProtocol.pegMarkets.map((mkt) => (
-                  <div
-                    key={mkt.pairContractId}
-                    className="rounded border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className="font-medium text-slate-200">{mkt.label}</div>
-                      <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                        Reserves: {formatBaseUnits(mkt.trssReserve, 7, 2)} TRSS /{" "}
-                        {formatBaseUnits(mkt.quoteReserve, 7, 2)} {mkt.quoteSymbol}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono">
-                      <div className="text-sm font-semibold text-white">${mkt.spotPriceUsd}</div>
-                      <div
-                        className={`text-[11px] ${
-                          Math.abs(mkt.deviationBps) <= 500
-                            ? "text-emerald-400"
-                            : "text-amber-300"
-                        }`}
-                      >
-                        {mkt.deviationBps >= 0 ? `+${mkt.deviationBps}` : mkt.deviationBps} bps vs $1.00
-                      </div>
+                {/* User Metrics Row (Strictly User-Owned Data!) */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
+                  <div>
+                    <div className="text-[12px] text-[#8E93A2]">Your Vault Value</div>
+                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
+                      {walletAddress ? `$${portfolio?.summary.totalVaultNavUsd ?? "0.00"}` : "$0.00"}
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+                  <div>
+                    <div className="text-[12px] text-[#8E93A2]">Wallet XLM</div>
+                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
+                      {walletAddress ? portfolio?.balances.xlm ?? "0.00" : "0.00"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[12px] text-[#8E93A2]">Your TRSS Balance</div>
+                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
+                      {walletAddress ? portfolio?.balances.trss ?? "0.00" : "0.00"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[12px] text-[#8E93A2]">Borrowed TRSS</div>
+                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
+                      {walletAddress ? portfolio?.summary.totalDebtTrss ?? "0.00" : "0.00"}
+                    </div>
+                  </div>
+                </div>
 
-        {/* Deployed TRUSS Strategy Vault */}
-        {liveData?.deployedVault && (
-          <section className="rounded-lg border border-emerald-500/30 bg-[#0d1418] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-white">
-                    Live Deployed TRUSS Strategy Vault: {liveData.deployedVault.name} (
-                    {liveData.deployedVault.symbol})
-                  </h2>
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                    Factory Provenance: {liveData.deployedVault.isValidVaultProvenance ? "VERIFIED" : "UNVERIFIED"}
-                  </span>
-                  <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                    Collateral: {liveData.deployedVault.isCollateralEligible ? "ELIGIBLE" : "INELIGIBLE"}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-400 font-mono">
-                  Vault:{" "}
-                  <a
-                    href={buildTestnetExplorerContractUrl(liveData.deployedVault.vaultContractId)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline"
-                  >
-                    {liveData.deployedVault.vaultContractId}
-                  </a>{" "}
-                  | Factory:{" "}
-                  <a
-                    href={buildTestnetExplorerContractUrl(liveData.deployedVault.factoryContractId)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline"
-                  >
-                    {shortAddr(liveData.deployedVault.factoryContractId)}
-                  </a>
-                </p>
-              </div>
-              <span className="text-xs font-mono text-slate-400">
-                Strategies Deployed: {liveData.deployedVault.strategyCount}
-              </span>
-            </div>
+                {/* Live Companion Status Feedback Line */}
+                <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2.5 text-[13px] text-[#D0D4DE]">
+                    {companionState === "alert" ? (
+                      <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                    ) : companionState === "celebrate" ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4 text-white/70 shrink-0" />
+                    )}
+                    <span>{companionCaption}</span>
+                  </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Live On-Chain NAV (Testnet Reflector USD)
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  ${liveData.deployedVault.navUsdFormatted}
-                </div>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Live Share Price (SEP-41 / Virtual Offset)
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  ${liveData.deployedVault.sharePriceUsdFormatted}
-                </div>
-              </div>
-              <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Outstanding Strategy Shares
-                </div>
-                <div className="mt-1 text-lg font-mono font-semibold text-white">
-                  {formatBaseUnits(liveData.deployedVault.totalSupplyShares, 7, 4)}{" "}
-                  {liveData.deployedVault.symbol}
-                </div>
-              </div>
-            </div>
-
-            {liveData.deployedVault.positions.length > 0 && (
-              <div className="rounded border border-slate-800/80 bg-slate-950/50 overflow-hidden">
-                <div className="px-3 py-2 border-b border-slate-800/80 text-[11px] uppercase tracking-wider text-slate-400">
-                  Live Per-Venue Deployed Underlying Positions (On-Chain Adapter Reads)
-                </div>
-                <div className="divide-y divide-slate-800/60 text-xs">
-                  {liveData.deployedVault.positions.map((pos, idx) => (
-                    <div
-                      key={`${pos.venue}-${pos.asset}-${idx}`}
-                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                  {txExplorerUrl && (
+                    <a
+                      href={txExplorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="truss-btn-secondary py-1 text-[12.5px] font-semibold text-white shrink-0"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-slate-200">{pos.protocolLabel}</span>
-                        <span className="text-slate-400">{pos.assetLabel}</span>
-                        <span className="font-mono text-[11px] text-slate-500">
-                          Target {(pos.targetBps / 100).toFixed(0)}%
-                        </span>
+                      <span>View receipt</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Reactive Companion Mascot Stage */}
+              <div className="flex flex-col items-center justify-center shrink-0 lg:pl-6 lg:border-l border-white/10">
+                <TrussMascot
+                  state={companionState}
+                  tone={companionState === "locked" ? "titanium" : "silver"}
+                  size={136}
+                  onDarkBg
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* ================================================================
+              TAB 1: OVERVIEW
+             ================================================================ */}
+          {activeTab === "overview" && (
+            <div className="space-y-8">
+              {/* Unconnected or Unfunded Action Card */}
+              {!walletAddress ? (
+                <section className="truss-card-light rounded-[22px] p-8 sm:p-10 flex flex-col sm:flex-row items-center justify-between gap-8">
+                  <div className="space-y-3 max-w-lg">
+                    <h2 className="text-[24px] font-extrabold tracking-tight text-[#090A0D]">
+                      Connect your wallet to start building.
+                    </h2>
+                    <p className="text-[14.5px] leading-relaxed text-[#525560]">
+                      TRUSS only shows positions and history belonging to your connected Freighter
+                      account. Nothing is shared or custodial.
+                    </p>
+                    <div className="pt-2 flex flex-wrap items-center gap-5">
+                      <button
+                        type="button"
+                        onClick={handleConnectWallet}
+                        className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-6 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028]"
+                      >
+                        <Wallet className="w-4 h-4" />
+                        <span>Connect Freighter</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("swap")}
+                        className="truss-btn-secondary py-2 text-[13.5px] font-semibold text-[#090A0D]"
+                      >
+                        <span>Preview swap rates</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <TrussMascot state="curious" tone="obsidian" size={128} />
+                </section>
+              ) : portfolio && !portfolio.funded ? (
+                <section className="truss-card-light rounded-[22px] p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+                  <div className="space-y-2.5 max-w-lg">
+                    <h2 className="text-[22px] font-bold text-[#090A0D]">
+                      Fund your Stellar Testnet wallet
+                    </h2>
+                    <p className="text-[14px] text-[#525560]">
+                      Your connected wallet needs Testnet XLM before creating your first strategy
+                      vault. Request free Testnet XLM below.
+                    </p>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={handleFriendbotFund}
+                        className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-5 py-2.5 text-[13.5px] font-semibold text-white hover:bg-[#1E2028]"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Fund Testnet XLM</span>
+                      </button>
+                    </div>
+                  </div>
+                  <TrussMascot state="sleeping" tone="titanium" size={118} />
+                </section>
+              ) : null}
+
+              {/* Quick Action Cards (Matching Landing Page Card Concept!) */}
+              <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {[
+                  {
+                    icon: Layers,
+                    title: "Strategy Vaults",
+                    desc: "Compose custom Blend and DeFindex weights into a personal vault.",
+                    action: "Manage Vaults",
+                    tab: "vaults" as AppTab,
+                  },
+                  {
+                    icon: Coins,
+                    title: "Borrow TRSS",
+                    desc: "Lock your yield-bearing vault shares to unlock flexible TRSS liquidity.",
+                    action: "Open Borrowing",
+                    tab: "borrow" as AppTab,
+                  },
+                  {
+                    icon: ArrowLeftRight,
+                    title: "Swap Markets",
+                    desc: "Compare direct and multi-hop swap routes across XLM, USDC, and TRSS.",
+                    action: "Open Swap",
+                    tab: "swap" as AppTab,
+                  },
+                ].map((card) => {
+                  const Icon = card.icon;
+                  return (
+                    <div
+                      key={card.title}
+                      className="truss-card-light rounded-[22px] p-7 flex flex-col justify-between space-y-6 hover:-translate-y-0.5"
+                    >
+                      <div className="space-y-3">
+                        <div className="h-10 w-10 rounded-xl bg-[#F4F5F8] flex items-center justify-center text-[#090A0D]">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <h3 className="text-[17px] font-bold text-[#090A0D]">{card.title}</h3>
+                        <p className="text-[13.5px] leading-relaxed text-[#646875]">{card.desc}</p>
                       </div>
-                      <span className="font-mono text-emerald-300">
-                        {formatBaseUnits(pos.deployedAmount, 7, 6)} deployed
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab(card.tab)}
+                          className="truss-btn-secondary py-1 text-[13.5px] font-semibold text-[#090A0D]"
+                        >
+                          <span>{card.action}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+
+              {/* Live Market Rates Strip */}
+              <section className="truss-card-light rounded-[22px] p-7 space-y-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <TrendingUp className="w-4 h-4 text-[#090A0D]" />
+                    <h3 className="text-[15px] font-bold text-[#090A0D]">Live Market Rates</h3>
+                  </div>
+                  <span className="text-[12px] text-[#767A87]">Updated continuously</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  {(marketData?.oracles ?? []).map((q) => (
+                    <div
+                      key={q.symbol}
+                      className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4"
+                    >
+                      <div className="text-[12px] font-medium text-[#646875]">{q.symbol} / USD</div>
+                      <div className="mt-1 text-[20px] font-bold font-mono text-[#090A0D]">
+                        ${Number(q.priceUsd).toFixed(q.symbol === "XLM" ? 4 : 2)}
+                      </div>
+                    </div>
+                  ))}
+                  {!marketData && (
+                    <div className="col-span-full text-[13px] text-[#767A87]">
+                      Loading live market prices...
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 2: VAULTS (YOUR VAULTS + STRATEGY COMPOSER)
+             ================================================================ */}
+          {activeTab === "vaults" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+              {/* Left: Your Owned Vaults Only */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[20px] font-bold text-[#090A0D]">Your Strategy Vaults</h2>
+                  {walletAddress && (
+                    <button
+                      type="button"
+                      onClick={() => loadUserPortfolio(walletAddress)}
+                      className="truss-btn-secondary py-1 text-[12.5px] font-medium text-[#525560] hover:text-[#090A0D]"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Refresh</span>
+                    </button>
+                  )}
+                </div>
+
+                {!walletAddress ? (
+                  <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
+                    <TrussMascot state="curious" tone="obsidian" size={116} />
+                    <div className="space-y-1.5">
+                      <h3 className="text-[17px] font-bold text-[#090A0D]">Wallet not connected</h3>
+                      <p className="text-[13.5px] text-[#646875] max-w-sm">
+                        Connect Freighter to view your personal vaults or create a new yield
+                        strategy.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleConnectWallet}
+                      className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-5 py-2.5 text-[13px] font-semibold text-white"
+                    >
+                      <Wallet className="w-4 h-4" />
+                      <span>Connect Wallet</span>
+                    </button>
+                  </div>
+                ) : (portfolio?.vaults.length ?? 0) === 0 ? (
+                  <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
+                    <TrussMascot state="sleeping" tone="titanium" size={120} />
+                    <div className="space-y-1.5">
+                      <h3 className="text-[17px] font-bold text-[#090A0D]">No vaults yet</h3>
+                      <p className="text-[13.5px] text-[#646875] max-w-sm">
+                        Use the composer on the right to deploy your first personal multi-venue
+                        vault.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {portfolio!.vaults.map((v) => (
+                      <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-5">
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <div className="text-[16px] font-bold text-[#090A0D]">{v.name}</div>
+                            <div className="text-[12.5px] text-[#646875]">
+                              {v.symbol} · Share price ${v.sharePriceUsd}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[11px] uppercase tracking-wider text-[#767A87]">
+                              Vault Value
+                            </div>
+                            <div className="text-[22px] font-extrabold font-mono text-[#090A0D]">
+                              ${v.navUsd}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 text-[12.5px]">
+                          <div>
+                            <div className="text-[#767A87]">Available Shares</div>
+                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
+                              {v.unlockedShares}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[#767A87]">Locked Collateral</div>
+                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
+                              {v.lockedShares}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[#767A87]">Borrowed TRSS</div>
+                            <div className="mt-0.5 font-mono font-bold text-[#090A0D]">
+                              {v.debtTrss}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Quick Deposit Row */}
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={depositVaultId === v.vaultId ? depositAmountXlm : "50"}
+                            onChange={(e) => {
+                              setDepositVaultId(v.vaultId);
+                              setDepositAmountXlm(e.target.value);
+                            }}
+                            className="w-32 rounded-[10px] border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                            placeholder="XLM amount"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDepositVaultId(v.vaultId);
+                              handleDeposit();
+                            }}
+                            className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Deposit XLM</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBorrowVaultId(v.vaultId);
+                              setActiveTab("borrow");
+                            }}
+                            className="truss-btn-secondary py-1.5 text-[12.5px] font-semibold text-[#090A0D]"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Use as collateral</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Strategy Composer Card */}
+              <div className="lg:col-span-5">
+                <form
+                  onSubmit={handleCreateVault}
+                  className="truss-card-light rounded-[22px] p-7 space-y-6"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
+                    <h3 className="text-[17px] font-bold text-[#090A0D]">Create Strategy Vault</h3>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                      <span>Vault Name</span>
+                      <input
+                        type="text"
+                        value={vaultName}
+                        onChange={(e) => setVaultName(e.target.value)}
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                      <span>Symbol</span>
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={vaultSymbol}
+                        onChange={(e) => setVaultSymbol(e.target.value)}
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Allocation Sliders */}
+                  <div className="space-y-4 pt-1">
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[12.5px]">
+                        <span className="font-medium text-[#090A0D]">Blend USDC Lending</span>
+                        <span className="font-mono font-bold">{blendUsdcPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={blendUsdcPct}
+                        onChange={(e) => {
+                          const next = Number(e.target.value);
+                          setBlendUsdcPct(next);
+                          if (next + blendXlmPct > 100) {
+                            setBlendXlmPct(100 - next);
+                          }
+                        }}
+                        className="w-full accent-[#090A0D]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[12.5px]">
+                        <span className="font-medium text-[#090A0D]">Blend XLM Lending</span>
+                        <span className="font-mono font-bold">{blendXlmPct}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100 - blendUsdcPct}
+                        step={5}
+                        value={blendXlmPct}
+                        onChange={(e) => setBlendXlmPct(Number(e.target.value))}
+                        className="w-full accent-[#090A0D]"
+                      />
+                    </div>
+
+                    <div className="flex justify-between items-center rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-4 py-3 text-[12.5px]">
+                      <span className="font-medium text-[#525560]">DeFindex Auto-Compound XLM</span>
+                      <span className="font-mono font-bold text-[#090A0D]">{defindexXlmPct}%</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!walletAddress || txState === "busy"}
+                    className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{walletAddress ? "Create Strategy Vault" : "Connect Wallet First"}</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 3: BORROW TRSS
+             ================================================================ */}
+          {activeTab === "borrow" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+              <div className="lg:col-span-6 space-y-5">
+                <h2 className="text-[20px] font-bold text-[#090A0D]">Your Collateral Positions</h2>
+                {!walletAddress || (portfolio?.vaults.length ?? 0) === 0 ? (
+                  <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
+                    <TrussMascot
+                      state={walletAddress ? "sleeping" : "curious"}
+                      tone="obsidian"
+                      size={118}
+                    />
+                    <div className="space-y-1.5">
+                      <h3 className="text-[17px] font-bold text-[#090A0D]">
+                        {walletAddress ? "No eligible vaults yet" : "Connect wallet to borrow TRSS"}
+                      </h3>
+                      <p className="text-[13.5px] text-[#646875] max-w-sm">
+                        {walletAddress
+                          ? "Create and fund a strategy vault first, then lock its shares here to borrow TRSS."
+                          : "Your collateral positions and TRSS debt appear here once connected."}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {portfolio!.vaults.map((v) => (
+                      <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-[15.5px] font-bold text-[#090A0D]">{v.name}</div>
+                            <div className="text-[12px] text-[#646875]">
+                              Locked: {v.lockedShares} shares
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[11px] text-[#767A87]">Health Factor</div>
+                            <div className="text-[18px] font-bold font-mono text-[#090A0D]">
+                              {v.healthFactor ? `${v.healthFactor}x` : "No Debt"}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between pt-3 border-t border-black/[0.06] text-[13px]">
+                          <span className="text-[#646875]">Active Debt</span>
+                          <span className="font-mono font-bold text-[#090A0D]">
+                            {v.debtTrss} TRSS
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-6">
+                <form
+                  onSubmit={handleBorrowOrRepay}
+                  className="truss-card-light rounded-[22px] p-7 space-y-6"
+                >
+                  <div className="flex items-center gap-6 border-b border-black/[0.07] pb-3">
+                    <button
+                      type="button"
+                      data-active={borrowMode === "borrow" ? "true" : "false"}
+                      onClick={() => setBorrowMode("borrow")}
+                      className={`truss-blue-underline pb-1 text-[14px] font-bold ${
+                        borrowMode === "borrow" ? "text-[#090A0D]" : "text-[#767A87]"
+                      }`}
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>Borrow TRSS</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-active={borrowMode === "repay" ? "true" : "false"}
+                      onClick={() => setBorrowMode("repay")}
+                      className={`truss-blue-underline pb-1 text-[14px] font-bold ${
+                        borrowMode === "repay" ? "text-[#090A0D]" : "text-[#767A87]"
+                      }`}
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Repay &amp; Unlock</span>
+                    </button>
+                  </div>
+
+                  <label className="block space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                    <span>Select Vault</span>
+                    <select
+                      value={borrowVaultId}
+                      onChange={(e) => setBorrowVaultId(e.target.value)}
+                      className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                    >
+                      {(portfolio?.vaults ?? []).length === 0 && (
+                        <option value="">No owned vaults available</option>
+                      )}
+                      {(portfolio?.vaults ?? []).map((v) => (
+                        <option key={v.vaultId} value={v.vaultId}>
+                          {v.name} ({v.unlockedShares} free / {v.lockedShares} locked)
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                      <span>{borrowMode === "borrow" ? "Shares to Lock" : "Shares to Unlock"}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value={lockSharesInput}
+                        onChange={(e) => setLockSharesInput(e.target.value)}
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
+                      <span>{borrowMode === "borrow" ? "TRSS to Borrow" : "TRSS to Repay"}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value={trssAmountInput}
+                        onChange={(e) => setTrssAmountInput(e.target.value)}
+                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2.5 text-[13.5px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!walletAddress || !borrowVaultId || txState === "busy"}
+                    className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
+                  >
+                    <span>
+                      {borrowMode === "borrow" ? "Lock Collateral & Borrow TRSS" : "Repay & Release Shares"}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 4: SWAP (LIVE SOROSWAP QUOTES)
+             ================================================================ */}
+          {activeTab === "swap" && (
+            <div className="max-w-xl mx-auto">
+              <div className="truss-card-light rounded-[24px] p-7 sm:p-8 space-y-6">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <ArrowLeftRight className="w-4 h-4 text-[#090A0D]" />
+                    <h2 className="text-[18px] font-bold text-[#090A0D]">Swap Assets</h2>
+                  </div>
+                  <span className="text-[12px] text-[#767A87]">Live Soroswap Routing</span>
+                </div>
+
+                {/* Input Asset */}
+                <div className="rounded-2xl bg-[#F8F9FB] border border-black/[0.07] p-5 space-y-2.5">
+                  <div className="flex justify-between text-[12px] text-[#646875]">
+                    <span>You pay</span>
+                    {walletAddress && (
+                      <span className="font-mono">
+                        Balance:{" "}
+                        {swapInKey === "XLM"
+                          ? portfolio?.balances.xlm
+                          : swapInKey === "USDC"
+                            ? portfolio?.balances.usdc
+                            : portfolio?.balances.trss}
                       </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={swapAmount}
+                      onChange={(e) => setSwapAmount(e.target.value)}
+                      className="w-full bg-transparent text-[26px] font-bold font-mono text-[#090A0D] focus:outline-none"
+                    />
+                    <select
+                      value={swapInKey}
+                      onChange={(e) => setSwapInKey(e.target.value as "XLM" | "USDC" | "TRSS")}
+                      className="rounded-[10px] border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] font-bold text-[#090A0D]"
+                    >
+                      {SWAP_ASSETS.map((a) => (
+                        <option key={a.key} value={a.key}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Flip Button */}
+                <div className="flex justify-center -my-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwapInKey(swapOutKey);
+                      setSwapOutKey(swapInKey);
+                    }}
+                    aria-label="Flip swap direction"
+                    className="h-9 w-9 rounded-[10px] border border-black/[0.12] bg-white flex items-center justify-center text-[#090A0D] hover:border-[#2563EB] transition-colors"
+                  >
+                    <ArrowDownUp className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Output Asset */}
+                <div className="rounded-2xl bg-[#F8F9FB] border border-black/[0.07] p-5 space-y-2.5">
+                  <div className="text-[12px] text-[#646875]">Estimated receive</div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-[26px] font-bold font-mono text-[#090A0D]">
+                      {quotingSwap
+                        ? "..."
+                        : swapQuote
+                          ? (Number(swapQuote.expectedAmountOut) / 1e7).toFixed(4)
+                          : "0.0000"}
+                    </div>
+                    <select
+                      value={swapOutKey}
+                      onChange={(e) => setSwapOutKey(e.target.value as "XLM" | "USDC" | "TRSS")}
+                      className="rounded-[10px] border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] font-bold text-[#090A0D]"
+                    >
+                      {SWAP_ASSETS.map((a) => (
+                        <option key={a.key} value={a.key}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {swapQuote && (
+                  <div className="rounded-xl bg-[#FAFAFC] border border-black/[0.06] p-4 space-y-2 text-[12.5px]">
+                    <div className="flex justify-between">
+                      <span className="text-[#646875]">Best Route</span>
+                      <span className="font-medium text-[#090A0D]">
+                        {swapQuote.hopCount === 1 ? "Direct Pool" : `${swapQuote.hopCount}-Hop Route`}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#646875]">Minimum Received</span>
+                      <span className="font-mono font-semibold text-[#090A0D]">
+                        {(Number(swapQuote.minAmountOut) / 1e7).toFixed(4)} {swapOutKey}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={walletAddress ? () => setActiveTab("vaults") : handleConnectWallet}
+                  className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028]"
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>
+                    {walletAddress
+                      ? "Route swaps directly from your Strategy Vault"
+                      : "Connect Wallet to Swap"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 5: ACTIVITY (STRICTLY CONNECTED USER'S OWN HISTORY ONLY!)
+             ================================================================ */}
+          {activeTab === "activity" && (
+            <section className="space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[20px] font-bold text-[#090A0D]">Your Activity</h2>
+                {walletAddress && (
+                  <button
+                    type="button"
+                    onClick={() => loadUserPortfolio(walletAddress)}
+                    className="truss-btn-secondary py-1 text-[12.5px] font-medium text-[#525560] hover:text-[#090A0D]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Refresh</span>
+                  </button>
+                )}
+              </div>
+
+              {!walletAddress ? (
+                <div className="truss-card-light rounded-[22px] p-12 text-center flex flex-col items-center space-y-4">
+                  <TrussMascot state="curious" tone="obsidian" size={124} />
+                  <div className="space-y-1.5">
+                    <h3 className="text-[18px] font-bold text-[#090A0D]">
+                      Connect your wallet to view activity
+                    </h3>
+                    <p className="text-[13.5px] text-[#646875] max-w-sm">
+                      Activity is private to your account. We never display other users&apos;
+                      transactions here.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectWallet}
+                    className="truss-btn-primary inline-flex items-center gap-2 bg-[#090A0D] px-6 py-2.5 text-[13px] font-semibold text-white"
+                  >
+                    <Wallet className="w-4 h-4" />
+                    <span>Connect Freighter</span>
+                  </button>
+                </div>
+              ) : (portfolio?.activities.length ?? 0) === 0 ? (
+                <div className="truss-card-light rounded-[22px] p-12 text-center flex flex-col items-center space-y-4">
+                  <TrussMascot state="sleeping" tone="titanium" size={124} />
+                  <div className="space-y-1.5">
+                    <h3 className="text-[18px] font-bold text-[#090A0D]">No activity yet</h3>
+                    <p className="text-[13.5px] text-[#646875] max-w-sm">
+                      Once you fund your wallet, deploy a vault, or borrow TRSS, your personal
+                      transaction history will appear right here.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="truss-card-light rounded-[22px] divide-y divide-black/[0.06] overflow-hidden">
+                  {portfolio!.activities.map((item) => (
+                    <div
+                      key={item.id}
+                      className="px-6 py-4 flex items-center justify-between gap-4 hover:bg-[#FAFAFC] transition-colors"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="h-9 w-9 shrink-0 rounded-xl bg-[#F4F5F8] flex items-center justify-center text-[#090A0D]">
+                          {item.successful ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-[#DC2626]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-bold text-[#090A0D] truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[12.5px] text-[#646875] truncate">{item.detail}</div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="text-[12px] text-[#767A87]">
+                          {formatRelativeTime(item.timestamp)}
+                        </span>
+                        <a
+                          href={item.explorerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="truss-blue-underline text-[12.5px] font-medium text-[#090A0D]"
+                        >
+                          <span>Receipt</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Live Blend TestnetV2 Reserves Table */}
-        <section className="rounded-lg border border-slate-800 bg-[#0e121a] overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                Verified Yield Venue: Blend TestnetV2 Pool (Live On-Chain Reserves)
-              </h2>
-              <p className="text-xs text-slate-400">
-                Direct simulation reads from{" "}
-                <a
-                  href={buildTestnetExplorerContractUrl(
-                    VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
-                    DEFAULT_TESTNET_EXPLORER_BASE_URL
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-mono text-sky-400 hover:underline"
-                >
-                  {VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool}
-                </a>
-              </p>
-            </div>
-            <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 rounded px-2 py-0.5">
-              Instant Withdrawal | Collateral Eligible
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-900/50 text-slate-400 uppercase text-[11px]">
-                <tr>
-                  <th className="px-5 py-3">Asset SAC</th>
-                  <th className="px-5 py-3">Contract ID</th>
-                  <th className="px-5 py-3 text-right">Utilization</th>
-                  <th className="px-5 py-3 text-right">b_rate (1e12)</th>
-                  <th className="px-5 py-3 text-right">Pool CF</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {liveData ? (
-                  liveData.blendReserves.map((r) => (
-                    <tr key={r.assetContractId} className="hover:bg-slate-900/40">
-                      <td className="px-5 py-3 font-medium text-slate-100">{r.displayLabel}</td>
-                      <td className="px-5 py-3 font-mono text-slate-400">
-                        <a
-                          href={buildTestnetExplorerContractUrl(r.assetContractId)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="hover:text-sky-400 hover:underline"
-                        >
-                          {shortAddr(r.assetContractId)}
-                        </a>
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono text-white">
-                        {(r.utilizationBps / 100).toFixed(2)}%
-                      </td>
-                      <td className="px-5 py-3 text-right font-mono text-slate-300">{r.bRate}</td>
-                      <td className="px-5 py-3 text-right font-mono text-slate-300">
-                        {(r.collateralFactorBps / 100).toFixed(0)}%
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-6 text-center text-slate-500">
-                      Loading live Blend TestnetV2 reserves from Stellar Testnet RPC...
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Live Soroswap Testnet Liquidity & Testnet Faucet Guidance */}
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">
-                Verified Swap Venue: Soroswap Testnet Liquidity
-              </h2>
-              <a
-                href={buildTestnetExplorerContractUrl(VERIFIED_TESTNET_PROTOCOLS.soroswap.router)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-[11px] font-mono text-sky-400 hover:underline"
-              >
-                Router {shortAddr(VERIFIED_TESTNET_PROTOCOLS.soroswap.router)}
-              </a>
-            </div>
-            <div className="space-y-2.5">
-              {liveData ? (
-                liveData.soroswapPairs.map((pair) => (
-                  <div
-                    key={pair.pairContractId}
-                    className="rounded border border-slate-800 bg-slate-950/60 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-slate-200">{pair.label}</span>
-                      <a
-                        href={buildTestnetExplorerContractUrl(pair.pairContractId)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-[11px] text-sky-400 hover:underline"
-                      >
-                        {shortAddr(pair.pairContractId)}
-                      </a>
-                    </div>
-                    <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-400">
-                      <div>Reserve 0: {formatBaseUnits(pair.reserve0, 7, 2)}</div>
-                      <div>Reserve 1: {formatBaseUnits(pair.reserve1, 7, 2)}</div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-slate-500">Reading live Soroswap Testnet pools...</p>
               )}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-800 bg-[#0e121a] p-5 space-y-3">
-            <h2 className="text-sm font-semibold text-white">
-              Testnet Faucet &amp; Token SAC Alignment Guide
-            </h2>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Stellar Testnet separates Circle Testnet USDC from Blend Testnet USDC. TRUSS keys
-              every asset strictly by its Soroban SAC contract ID and swaps automatically via live
-              Soroswap pools when depositing into Blend or DeFindex venues.
-            </p>
-            <div className="space-y-2 text-xs font-mono">
-              {Object.values(VERIFIED_TESTNET_TOKENS)
-                .slice(0, 4)
-                .map((tok) => (
-                  <div
-                    key={tok.contractId}
-                    className="flex items-center justify-between rounded border border-slate-800/80 bg-slate-950/50 px-3 py-2"
-                  >
-                    <span className="text-slate-200">{tok.displayLabel}</span>
-                    <span className="text-slate-400">{shortAddr(tok.contractId)}</span>
-                  </div>
-                ))}
-            </div>
-            <div className="pt-2 flex flex-wrap gap-3 text-xs">
-              <a
-                href={DEFAULT_TESTNET_FRIENDBOT_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="text-sky-400 hover:underline"
-              >
-                Stellar Testnet Friendbot (XLM)
-              </a>
-              <a
-                href="https://faucet.circle.com/"
-                target="_blank"
-                rel="noreferrer"
-                className="text-sky-400 hover:underline"
-              >
-                Circle Testnet USDC Faucet
-              </a>
-              <a
-                href={DEFAULT_TESTNET_EXPLORER_BASE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="text-sky-400 hover:underline"
-              >
-                Stellar Expert (Testnet)
-              </a>
-            </div>
-          </div>
-        </section>
-      </main>
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

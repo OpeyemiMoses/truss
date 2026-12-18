@@ -11,19 +11,125 @@
   --truss-mist-alt: #eef0f5;
   --truss-obsidian: #0a0b0e;
   --truss-obsidian-elevated: #14161c;
+  --truss-accent-blue: #2563eb;
   --truss-border-light: rgba(9, 10, 13, 0.08);
   --truss-border-dark: rgba(255, 255, 255, 0.12);
 }
 
+html,
 body {
+  height: 100%;
   font-feature-settings: "tnum" on, "lnum" on;
 }
 
-/* Reusable soft-blended card surfaces matching both Landing Page and App */
+/* Smooth top-edge fade mask so content scrolling upward fades to 0 opacity before reaching the fixed transparent nav */
+.truss-scroll-viewport {
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: clip;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 64px,
+    rgba(0, 0, 0, 1) 136px,
+    rgba(0, 0, 0, 1) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 64px,
+    rgba(0, 0, 0, 1) 136px,
+    rgba(0, 0, 0, 1) 100%
+  );
+}
+
+/* Left-to-right animated blue underline for nav links and secondary actions (no background fill on hover) */
+.truss-blue-underline {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: transparent;
+}
+
+.truss-blue-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  background-color: #2563eb;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.truss-blue-underline:hover::after,
+.truss-blue-underline:focus-visible::after,
+.truss-blue-underline[data-active="true"]::after {
+  transform: scaleX(1);
+}
+
+/* Softly squared primary button (never 100% round pill) */
+.truss-btn-primary {
+  border-radius: 10px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.truss-btn-primary:hover {
+  transform: translateY(-1px);
+}
+
+.truss-btn-primary:active {
+  transform: translateY(0px);
+}
+
+/* Secondary button: softly squared, transparent on hover with left-to-right blue underline */
+.truss-btn-secondary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 10px;
+  background: transparent;
+  transition: color 180ms ease;
+}
+
+.truss-btn-secondary::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: #2563eb;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.truss-btn-secondary:hover::after,
+.truss-btn-secondary:focus-visible::after {
+  transform: scaleX(1);
+}
+
+/* Shared elevated card surfaces across Landing Page and App */
 .truss-card-light {
   background: #ffffff;
-  border: 1px solid rgba(9, 10, 13, 0.07);
-  box-shadow: 0 18px 44px -26px rgba(9, 10, 13, 0.14), 0 2px 8px -2px rgba(9, 10, 13, 0.04);
+  border: 1px solid rgba(9, 10, 13, 0.075);
+  box-shadow: 0 20px 48px -28px rgba(9, 10, 13, 0.14), 0 2px 10px -3px rgba(9, 10, 13, 0.04);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+}
+
+.truss-card-light:hover {
+  border-color: rgba(9, 10, 13, 0.14);
 }
 
 .truss-card-mist {
@@ -32,13 +138,19 @@ body {
 }
 
 .truss-card-obsidian {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.025) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.025) 100%);
   border: 1px solid rgba(255, 255, 255, 0.11);
+  transition: border-color 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.truss-card-obsidian:hover {
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 /* Companion mascot subtle motion states */
 @keyframes trussIdleBreathe {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0px) scaleY(1);
   }
   50% {
@@ -47,7 +159,8 @@ body {
 }
 
 @keyframes trussCelebrateHop {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0px) rotate(0deg);
   }
   45% {
@@ -56,7 +169,8 @@ body {
 }
 
 @keyframes trussCuriousTilt {
-  0%, 100% {
+  0%,
+  100% {
     transform: rotate(0deg);
   }
   50% {
@@ -65,7 +179,8 @@ body {
 }
 
 @keyframes trussSleepPulse {
-  0%, 100% {
+  0%,
+  100% {
     transform: scaleX(1) scaleY(1);
   }
   50% {
@@ -74,7 +189,8 @@ body {
 }
 
 @keyframes trussAlertShake {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateX(0px);
   }
   25% {

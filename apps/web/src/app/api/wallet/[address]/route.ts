@@ -1,0 +1,186 @@
+import { NextResponse } from "next/server";
+import { StrKey } from "@stellar/stellar-sdk";
+import {
+  DEFAULT_TESTNET_HORIZON_URL,
+  DEFAULT_TESTNET_RPC_URL,
+  STELLAR_TESTNET_NETWORK,
+  STELLAR_TESTNET_PASSPHRASE,
+  assertTestnetConfig,
+  fetchWalletPortfolio,
+} from "@truss/stellar";
+
+export const dynamic = "force-dynamic";
+
+interface HorizonOperation {
+  id: string;
+  type: string;
+  created_at: string;
+  transaction_hash: string;
+  transaction_successful: boolean;
+  amount?: string;
+  asset_code?: string;
+  asset_type?: string;
+}
+
+function summarizeOperation(op: HorizonOperation): { title: string; detail: string } {
+  if (op.type === "invoke_host_function") {
+    return {
+      title: "Vault & Protocol Action",
+      detail: op.transaction_successful ? "Confirmed on Stellar" : "Action reverted",
+    };
+  }
+  if (op.type === "payment") {
+    const asset = op.asset_type === "native" ? "XLM" : op.asset_code || "Asset";
+    return {
+      title: "Transfer",
+      detail: op.amount ? `${Number(op.amount).toFixed(2)} ${asset}` : asset,
+    };
+  }
+  if (op.type === "create_account") {
+    return {
+      title: "Wallet Funded",
+      detail: op.amount ? `${Number(op.amount).toFixed(2)} XLM received` : "Account ready",
+    };
+  }
+  if (op.type === "change_trust") {
+    return {
+      title: "Asset Enabled",
+      detail: op.asset_code ? `${op.asset_code} enabled` : "Asset trustline updated",
+    };
+  }
+  return {
+    title: op.type.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase()),
+    detail: op.transaction_successful ? "Confirmed" : "Failed",
+  };
+}
+
+function stroopsToFixed(raw: string | undefined, decimals = 2): string {
+  if (!raw) return "0.00";
+  const num = Number(raw) / 1e7;
+  if (!Number.isFinite(num)) return "0.00";
+  return num.toFixed(decimals);
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ address: string }> }
+) {
+  const { address } = await context.params;
+  if (!StrKey.isValidEd25519PublicKey(address)) {
+    return NextResponse.json(
+      { error: "INVALID_WALLET_ADDRESS", message: "Please provide a valid Stellar public key." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const cfg = assertTestnetConfig({
+      network: process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? STELLAR_TESTNET_NETWORK,
+      passphrase:
+        process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? STELLAR_TESTNET_PASSPHRASE,
+      rpcUrl: process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? DEFAULT_TESTNET_RPC_URL,
+    });
+
+    const [acctRes, opsRes] = await Promise.all([
+      fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}`, { cache: "no-store" }),
+      fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}/operations?limit=15&order=desc`, {
+        cache: "no-store",
+      }),
+    ]);
+
+    const funded = acctRes.ok;
+
+    const activities: Array<{
+      id: string;
+      title: string;
+      detail: string;
+      timestamp: string;
+      txHash: string;
+      successful: boolean;
+      explorerUrl: string;
+    }> = [];
+
+    if (opsRes.ok) {
+      const opsJson = (await opsRes.json()) as {
+        _embedded?: { records?: HorizonOperation[] };
+      };
+      for (const op of opsJson._embedded?.records ?? []) {
+        const summary = summarizeOperation(op);
+        activities.push({
+          id: op.id,
+          title: summary.title,
+          detail: summary.detail,
+          timestamp: op.created_at,
+          txHash: op.transaction_hash,
+          successful: op.transaction_successful,
+          explorerUrl: `https://stellar.expert/explorer/testnet/tx/${op.transaction_hash}`,
+        });
+      }
+    }
+
+    const portfolio = funded ? await fetchWalletPortfolio(address, cfg.rpcUrl) : null;
+
+    const xlm = stroopsToFixed(portfolio?.balances.xlm);
+    const usdcRaw =
+      BigInt(portfolio?.balances.blendUsdc ?? "0") +
+      BigInt(portfolio?.balances.circleUsdc ?? "0");
+    const usdc = stroopsToFixed(usdcRaw.toString());
+    const trss = stroopsToFixed(portfolio?.balances.trss);
+
+    const vaults = (portfolio?.vaults ?? []).map((item) => {
+      const lockedShares = BigInt(item.cdpPosition?.lockedShares ?? "0");
+      const debtRaw = BigInt(item.cdpPosition?.totalDebt ?? "0");
+      const hfRaw = Number(item.cdpPosition?.healthFactor1e7 ?? "0") / 1e7;
+      return {
+        vaultId: item.vault.vaultContractId,
+        name: item.vault.name,
+        symbol: item.vault.symbol,
+        navUsd: Number(item.vault.navUsdFormatted).toFixed(2),
+        sharePriceUsd: Number(item.vault.sharePriceUsdFormatted).toFixed(4),
+        unlockedShares: stroopsToFixed(item.ownerUnlockedShares, 4),
+        unlockedSharesRaw: item.ownerUnlockedShares,
+        lockedShares: stroopsToFixed(lockedShares.toString(), 4),
+        lockedSharesRaw: lockedShares.toString(),
+        debtTrss: stroopsToFixed(debtRaw.toString(), 2),
+        borrowCapacityTrss: stroopsToFixed(item.cdpPosition?.borrowCapacityTrss, 2),
+        healthFactor: debtRaw > 0n ? hfRaw.toFixed(2) : null,
+        liquidatable: Boolean(item.cdpPosition?.liquidatable),
+        collateralEligible: item.vault.isCollateralEligible,
+        positions: item.vault.positions.map((p) => ({
+          protocol: p.protocolLabel,
+          asset: p.assetLabel,
+          weightPct: Math.round(p.targetBps / 100),
+          deployed: stroopsToFixed(p.deployedAmount, 2),
+        })),
+      };
+    });
+
+    const hasLockedCollateral = vaults.some((v) => BigInt(v.lockedSharesRaw) > 0n);
+    const hasLowHealth = vaults.some(
+      (v) => v.healthFactor !== null && Number(v.healthFactor) < 1.25
+    );
+
+    return NextResponse.json({
+      address,
+      funded,
+      balances: { xlm, usdc, trss },
+      summary: {
+        totalVaultNavUsd: portfolio ? Number(portfolio.totalPortfolioNavUsdFormatted).toFixed(2) : "0.00",
+        totalDebtTrss: stroopsToFixed(portfolio?.totalTrssDebt, 2),
+        activeVaultCount: vaults.length,
+        hasLockedCollateral,
+        hasLowHealth,
+      },
+      vaults,
+      activities,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: "WALLET_PORTFOLIO_FAILED",
+        message: err instanceof Error ? err.message : "Failed to load wallet portfolio",
+      },
+      { status: 502 }
+    );
+  }
+}
