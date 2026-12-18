@@ -19,28 +19,23 @@ import {
   DEFAULT_TESTNET_RPC_URL,
   DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   STELLAR_TESTNET_PASSPHRASE,
+  VERIFIED_TESTNET_PROTOCOLS,
   assertTestnetRpc,
 } from "../../packages/stellar/dist/src/index.js";
 
 const RPC_URL = process.env.SOROBAN_RPC_URL || DEFAULT_TESTNET_RPC_URL;
 const WARN_LEDGERS = 50_000; // ~3 days
-const EXTEND_THRESHOLD = 200_000; // ~11.5 days
+const EXTEND_THRESHOLD = 450_000; // ~26 days (keeps all contracts well past 30-day window on --extend)
 const EXTEND_TO = 518_400; // ~30 days
+const VAULT_WASM_HASH = "62331fc33456a41faa584ecc862349e27c34892b3a726a62ea72d3fdd84e715a";
 const SHOULD_EXTEND = process.argv.includes("--extend");
 const KEY_FILE = path.join(
   process.env.HOME || "/tmp",
   ".config/stellar/identity/truss-testnet-deployer.json"
 );
 
-async function extendContractInstanceTtl(server, signer, name, contractId) {
+async function extendLedgerKeyTtl(server, signer, name, footprintKey) {
   const account = await server.getAccount(signer.publicKey());
-  const footprintKey = xdr.LedgerKey.contractData(
-    new xdr.LedgerKeyContractData({
-      contract: Address.fromString(contractId).toScAddress(),
-      key: xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: xdr.ContractDataDurability.persistent(),
-    })
-  );
 
   const tx = new TransactionBuilder(account, {
     fee: "100000",
@@ -101,8 +96,18 @@ async function main() {
     signer = Keypair.fromSecret(saved.secret);
   }
 
+  const trackedContracts = {
+    ...DEPLOYED_TRUSS_TESTNET_CONTRACTS,
+    soroswapXlmWethPair: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWeth,
+    soroswapXlmWbtcPair: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWbtc,
+    soroswapUsdcWethPair: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWeth,
+    soroswapUsdcWbtcPair: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWbtc,
+  };
+
   let failed = false;
-  for (const [name, contractId] of Object.entries(DEPLOYED_TRUSS_TESTNET_CONTRACTS)) {
+  const seenWasmHashes = new Set();
+
+  for (const [name, contractId] of Object.entries(trackedContracts)) {
     const key = xdr.LedgerKey.contractData(
       new xdr.LedgerKeyContractData({
         contract: Address.fromString(contractId).toScAddress(),
@@ -121,13 +126,71 @@ async function main() {
     const days = (rem * 5) / 86_400;
     const tag = rem < WARN_LEDGERS ? "LOW_TTL" : "OK";
     console.log(
-      `${tag.padEnd(8)} ${name.padEnd(22)} ${contractId} | +${rem} ledgers (~${days.toFixed(1)} days)`
+      `${tag.padEnd(8)} ${name.padEnd(24)} ${contractId} | +${rem} ledgers (~${days.toFixed(1)} days)`
     );
 
     if (SHOULD_EXTEND && signer && rem < EXTEND_THRESHOLD) {
-      await extendContractInstanceTtl(server, signer, name, contractId);
+      await extendLedgerKeyTtl(server, signer, name, key);
     } else if (rem < WARN_LEDGERS) {
       failed = true;
+    }
+
+    // Also inspect & extend the contract's underlying WASM code entry
+    const exe = entry.val.contractData().val().instance()?.executable();
+    if (exe?.switch().name === "contractExecutableWasm") {
+      const wasmHashBuf = exe.wasmHash();
+      const wasmHex = Buffer.from(wasmHashBuf).toString("hex");
+      if (!seenWasmHashes.has(wasmHex)) {
+        seenWasmHashes.add(wasmHex);
+        const codeKey = xdr.LedgerKey.contractCode(
+          new xdr.LedgerKeyContractCode({ hash: wasmHashBuf })
+        );
+        const codeRes = await server.getLedgerEntries(codeKey);
+        const codeEntry = codeRes.entries?.[0];
+        if (!codeEntry) {
+          console.error(`ARCHIVED/MISSING WASM: ${name} (${wasmHex.slice(0, 16)}...)`);
+          failed = true;
+        } else {
+          const codeRem = codeEntry.liveUntilLedgerSeq - codeRes.latestLedger;
+          const codeDays = (codeRem * 5) / 86_400;
+          const codeTag = codeRem < WARN_LEDGERS ? "LOW_TTL" : "OK";
+          console.log(
+            `${codeTag.padEnd(8)} ${(name + ".wasm").padEnd(24)} ${wasmHex.slice(0, 16)}... | +${codeRem} ledgers (~${codeDays.toFixed(1)} days)`
+          );
+          if (SHOULD_EXTEND && signer && codeRem < EXTEND_THRESHOLD) {
+            await extendLedgerKeyTtl(server, signer, `${name}.wasm`, codeKey);
+          } else if (codeRem < WARN_LEDGERS) {
+            failed = true;
+          }
+        }
+      }
+    }
+  }
+
+  // Also verify/extend upgraded strategy vault WASM code entry used by truss_factory
+  if (!seenWasmHashes.has(VAULT_WASM_HASH)) {
+    const wasmKey = xdr.LedgerKey.contractCode(
+      new xdr.LedgerKeyContractCode({
+        hash: Buffer.from(VAULT_WASM_HASH, "hex"),
+      })
+    );
+    const wasmRes = await server.getLedgerEntries(wasmKey);
+    const wasmEntry = wasmRes.entries?.[0];
+    if (!wasmEntry) {
+      console.error(`ARCHIVED/MISSING: vaultWasmCode (${VAULT_WASM_HASH})`);
+      failed = true;
+    } else {
+      const rem = wasmEntry.liveUntilLedgerSeq - wasmRes.latestLedger;
+      const days = (rem * 5) / 86_400;
+      const tag = rem < WARN_LEDGERS ? "LOW_TTL" : "OK";
+      console.log(
+        `${tag.padEnd(8)} ${"vaultWasmCode".padEnd(24)} ${VAULT_WASM_HASH.slice(0, 16)}... | +${rem} ledgers (~${days.toFixed(1)} days)`
+      );
+      if (SHOULD_EXTEND && signer && rem < EXTEND_THRESHOLD) {
+        await extendLedgerKeyTtl(server, signer, "vaultWasmCode", wasmKey);
+      } else if (rem < WARN_LEDGERS) {
+        failed = true;
+      }
     }
   }
 

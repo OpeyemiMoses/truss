@@ -75,6 +75,7 @@ interface UserVaultItem {
   lockedShares: string;
   lockedSharesRaw: string;
   debtTrss: string;
+  debtTrssRaw?: string;
   borrowCapacityTrss: string;
   healthFactor: string | null;
   liquidatable: boolean;
@@ -113,7 +114,7 @@ interface UserActivityItem {
 interface WalletPortfolioResponse {
   address: string;
   funded: boolean;
-  balances: { xlm: string; usdc: string; trss: string };
+  balances: { xlm: string; usdc: string; trss: string; trssRaw?: string };
   prices?: { xlmUsd: number; usdcUsd: number };
   riskParams?: {
     borrowRatePct: number;
@@ -1606,30 +1607,75 @@ export function TrussDashboard() {
     }
 
     if (!borrowVaultId || !Number.isFinite(sharesAmt) || !Number.isFinite(trssAmt)) return;
+    const selectedVault = portfolio?.vaults.find((v) => v.vaultId === borrowVaultId);
 
     if (borrowMode === "borrow") {
+      if (sharesAmt <= 0 || trssAmt <= 0) {
+        setTxState("error");
+        setTxMessage("Enter both shares to lock and TRSS amount to borrow.");
+        return;
+      }
+      const maxUnlockedRaw = BigInt(selectedVault?.unlockedSharesRaw ?? "0");
+      let sharesRaw = BigInt(Math.floor(sharesAmt * 1e7));
+      if (
+        maxUnlockedRaw > 0n &&
+        (lockSharesInput.trim() === selectedVault?.unlockedShares || sharesRaw > maxUnlockedRaw)
+      ) {
+        sharesRaw = maxUnlockedRaw;
+      }
+      if (sharesRaw <= 0n) {
+        setTxState("error");
+        setTxMessage("You do not have free shares to lock in this strategy.");
+        return;
+      }
       await executeWalletAction(
         {
           type: "cdp_lock_and_borrow",
           sourceAddress: walletAddress,
           vaultId: borrowVaultId,
-          shares: BigInt(Math.round(sharesAmt * 1e7)).toString(),
+          shares: sharesRaw.toString(),
           trssAmount: BigInt(Math.round(trssAmt * 1e7)).toString(),
         },
         "Preparing collateral lock and TRSS borrow...",
         `Borrowed ${trssAmt} TRSS against your vault shares.`
       );
     } else {
+      if (sharesAmt <= 0 || trssAmt <= 0) {
+        setTxState("error");
+        setTxMessage("Enter both TRSS to repay and shares to unlock.");
+        return;
+      }
+      const maxLockedRaw = BigInt(selectedVault?.lockedSharesRaw ?? "0");
+      const debtRaw = BigInt(selectedVault?.debtTrssRaw ?? "0");
+      const walletTrssRaw = BigInt(portfolio?.balances.trssRaw ?? "0");
+
+      let releaseRaw = BigInt(Math.floor(sharesAmt * 1e7));
+      if (
+        maxLockedRaw > 0n &&
+        (lockSharesInput.trim() === selectedVault?.lockedShares || releaseRaw > maxLockedRaw)
+      ) {
+        releaseRaw = maxLockedRaw;
+      }
+
+      let repayRaw = BigInt(Math.round(trssAmt * 1e7));
+      // If repaying >= 99.5% of debt, add tiny interest cushion (trss_cdp caps burn to exact debt)
+      if (debtRaw > 0n && repayRaw * 1000n >= debtRaw * 995n) {
+        const buffered = debtRaw + 50_000n;
+        repayRaw = walletTrssRaw > 0n && buffered > walletTrssRaw ? walletTrssRaw : buffered;
+      } else if (walletTrssRaw > 0n && repayRaw > walletTrssRaw) {
+        repayRaw = walletTrssRaw;
+      }
+
       await executeWalletAction(
         {
           type: "cdp_repay_and_release",
           sourceAddress: walletAddress,
           vaultId: borrowVaultId,
-          trssAmount: BigInt(Math.round(trssAmt * 1e7)).toString(),
-          releaseShares: BigInt(Math.round(sharesAmt * 1e7)).toString(),
+          trssAmount: repayRaw.toString(),
+          releaseShares: releaseRaw.toString(),
         },
         "Preparing TRSS repayment and collateral unlock...",
-        `Repaid ${trssAmt} TRSS and unlocked your shares.`
+        `Repaid TRSS and unlocked your collateral shares.`
       );
     }
   }
@@ -3134,33 +3180,122 @@ export function TrussDashboard() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {portfolio!.vaults.map((v) => (
-                      <div key={v.vaultId} className="truss-card-light rounded-[22px] p-6 space-y-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-[15.5px] font-bold text-[#090A0D]">{v.name}</div>
-                            <div className="text-[12px] text-[#646875]">
-                              Locked: {v.lockedShares} shares
+                  <div className="space-y-3.5">
+                    {portfolio!.vaults.map((v) => {
+                      const isPicked = selectedBorrowVault?.vaultId === v.vaultId;
+                      return (
+                        <button
+                          key={v.vaultId}
+                          type="button"
+                          onClick={() => setBorrowVaultId(v.vaultId)}
+                          className={`w-full text-left truss-card-light rounded-[22px] p-5 space-y-3.5 transition-all ${
+                            isPicked
+                              ? "ring-1 ring-[#090A0D] bg-white"
+                              : "hover:border-black/[0.16]"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="text-[15px] font-bold text-[#090A0D] truncate">
+                                {v.name}
+                              </div>
+                              <div className="text-[12px] font-mono text-[#646875] mt-0.5">
+                                {v.unlockedShares} free · {v.lockedShares} locked
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-[11px] text-[#767A87]">Health</div>
+                              <div
+                                className={`text-[17px] font-bold font-mono ${
+                                  v.healthFactor === null
+                                    ? "text-[#090A0D]"
+                                    : Number(v.healthFactor) < 1.2
+                                      ? "text-[#DC2626]"
+                                      : Number(v.healthFactor) < 1.5
+                                        ? "text-[#B45309]"
+                                        : "text-[#16A34A]"
+                                }`}
+                              >
+                                {v.healthFactor ? `${v.healthFactor}x` : "No Debt"}
+                              </div>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <div className="text-[11px] text-[#767A87]">Health Factor</div>
-                            <div className="text-[18px] font-bold font-mono text-[#090A0D]">
-                              {v.healthFactor ? `${v.healthFactor}x` : "No Debt"}
-                            </div>
+                          <div className="flex items-center justify-between pt-3 border-t border-black/[0.06] text-[12.5px]">
+                            <span className="text-[#646875]">Active Debt</span>
+                            <span className="font-mono font-bold text-[#090A0D]">
+                              {v.debtTrss} TRSS
+                            </span>
                           </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Compact Live On-Chain Oracle & Risk Guard Status */}
+                {(() => {
+                  const oracleAges = (marketData?.oracles ?? []).map((o) => o.ageSeconds);
+                  const maxAge = oracleAges.length > 0 ? Math.max(...oracleAges) : null;
+                  const oracleFresh = maxAge !== null && maxAge <= 900;
+                  return (
+                    <div className="truss-card-light rounded-[20px] p-5 space-y-3.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-[12.5px] font-bold text-[#090A0D]">
+                          <ShieldCheck className="w-4 h-4 text-[#090A0D]" />
+                          <span>Oracle &amp; Risk Guards</span>
+                          <InfoTip
+                            align="left"
+                            text="On-chain Reflector SEP-40 oracle freshness guard blocks stale pricing (>900s). Borrowing, unlocking, and liquidations enforce these parameters directly in Soroban."
+                          />
                         </div>
-                        <div className="flex items-center justify-between pt-3 border-t border-black/[0.06] text-[13px]">
-                          <span className="text-[#646875]">Active Debt</span>
-                          <span className="font-mono font-bold text-[#090A0D]">
-                            {v.debtTrss} TRSS
+                        <div className="inline-flex items-center gap-1.5 text-[11.5px] font-mono">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              maxAge === null
+                                ? "bg-black/20"
+                                : oracleFresh
+                                  ? "bg-[#16A34A]"
+                                  : "bg-[#DC2626]"
+                            }`}
+                          />
+                          <span className="text-[#525560]">
+                            {maxAge === null
+                              ? "Checking..."
+                              : oracleFresh
+                                ? `Fresh · ${maxAge}s ago`
+                                : `Stale · ${maxAge}s`}
                           </span>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <div className="grid grid-cols-4 gap-2 pt-2 border-t border-black/[0.06] text-[11.5px]">
+                        <div>
+                          <div className="text-[#767A87]">Max LTV</div>
+                          <div className="font-mono font-bold text-[#090A0D]">
+                            {borrowRisk.maxLtvPct}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[#767A87]">Liq. Threshold</div>
+                          <div className="font-mono font-bold text-[#090A0D]">
+                            {borrowRisk.liquidationThresholdPct}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[#767A87]">Haircut</div>
+                          <div className="font-mono font-bold text-[#090A0D]">
+                            {borrowRisk.haircutPct}%
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-[#767A87]">Borrow Rate</div>
+                          <div className="font-mono font-bold text-[#090A0D]">
+                            {borrowRisk.borrowRatePct.toFixed(1)}%
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="lg:col-span-6">

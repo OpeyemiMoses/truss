@@ -341,6 +341,7 @@ export async function GET(
         lockedShares: stroopsToFixed(lockedShares.toString(), 4),
         lockedSharesRaw: lockedShares.toString(),
         debtTrss: stroopsToFixed(debtRaw.toString(), 2),
+        debtTrssRaw: debtRaw.toString(),
         borrowCapacityTrss: stroopsToFixed(item.cdpPosition?.borrowCapacityTrss, 2),
         healthFactor: debtRaw > 0n ? hfRaw.toFixed(2) : null,
         liquidatable: Boolean(item.cdpPosition?.liquidatable),
@@ -361,7 +362,12 @@ export async function GET(
       address,
       funded,
       partial: funded && portfolio === null,
-      balances: { xlm, usdc, trss },
+      balances: {
+        xlm,
+        usdc,
+        trss,
+        trssRaw: portfolio?.balances.trss ?? "0",
+      },
       prices: { xlmUsd: xlmPriceUsd, usdcUsd: usdcPriceUsd, ethUsd: ethPriceUsd, btcUsd: btcPriceUsd },
       riskParams: {
         borrowRatePct: 4.0,
