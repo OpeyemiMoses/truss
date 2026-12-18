@@ -229,3 +229,33 @@ body {
   animation: trussAlertShake 0.85s ease-in-out infinite;
   transform-origin: center bottom;
 }
+
+@keyframes trussVenuePromote {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes trussVenueDemote {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.truss-venue-promote {
+  animation: trussVenuePromote 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.truss-venue-demote {
+  animation: trussVenueDemote 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
