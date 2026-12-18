@@ -5,6 +5,7 @@ import {
   DEFAULT_TESTNET_RPC_URL,
   STELLAR_TESTNET_NETWORK,
   STELLAR_TESTNET_PASSPHRASE,
+  VERIFIED_TESTNET_TOKENS,
   assertTestnetConfig,
   fetchWalletPortfolio,
 } from "@truss/stellar";
@@ -20,6 +21,21 @@ interface HorizonOperation {
   amount?: string;
   asset_code?: string;
   asset_type?: string;
+}
+
+async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts) {
+        await new Promise((r) => setTimeout(r, 450 * i));
+      }
+    }
+  }
+  throw lastErr;
 }
 
 function summarizeOperation(op: HorizonOperation): { title: string; detail: string } {
@@ -82,13 +98,41 @@ export async function GET(
     });
 
     const [acctRes, opsRes] = await Promise.all([
-      fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}`, { cache: "no-store" }),
-      fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}/operations?limit=15&order=desc`, {
-        cache: "no-store",
-      }),
+      withRetry(() => fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}`, { cache: "no-store" })).catch(
+        () => null
+      ),
+      withRetry(() =>
+        fetch(`${DEFAULT_TESTNET_HORIZON_URL}/accounts/${address}/operations?limit=15&order=desc`, {
+          cache: "no-store",
+        })
+      ).catch(() => null),
     ]);
 
-    const funded = acctRes.ok;
+    const funded = Boolean(acctRes && acctRes.ok);
+    let fallbackXlm = "0.00";
+    let fallbackUsdc = "0.00";
+
+    if (acctRes && acctRes.ok) {
+      const acctJson = (await acctRes.json()) as {
+        balances?: Array<{
+          asset_type: string;
+          asset_code?: string;
+          asset_issuer?: string;
+          balance: string;
+        }>;
+      };
+      for (const bal of acctJson.balances ?? []) {
+        if (bal.asset_type === "native") {
+          fallbackXlm = Number(bal.balance).toFixed(2);
+        } else if (
+          bal.asset_code === "USDC" &&
+          (bal.asset_issuer === VERIFIED_TESTNET_TOKENS.BLEND_USDC.issuer ||
+            bal.asset_issuer === VERIFIED_TESTNET_TOKENS.CIRCLE_USDC.issuer)
+        ) {
+          fallbackUsdc = (Number(fallbackUsdc) + Number(bal.balance)).toFixed(2);
+        }
+      }
+    }
 
     const activities: Array<{
       id: string;
@@ -100,7 +144,7 @@ export async function GET(
       explorerUrl: string;
     }> = [];
 
-    if (opsRes.ok) {
+    if (opsRes && opsRes.ok) {
       const opsJson = (await opsRes.json()) as {
         _embedded?: { records?: HorizonOperation[] };
       };
@@ -118,14 +162,20 @@ export async function GET(
       }
     }
 
-    const portfolio = funded ? await fetchWalletPortfolio(address, cfg.rpcUrl) : null;
+    // Retry Soroban RPC portfolio read; gracefully degrade to Horizon balances if RPC briefly hiccups
+    let portfolio = null;
+    if (funded) {
+      portfolio = await withRetry(() => fetchWalletPortfolio(address, cfg.rpcUrl), 3).catch(
+        () => null
+      );
+    }
 
-    const xlm = stroopsToFixed(portfolio?.balances.xlm);
-    const usdcRaw =
-      BigInt(portfolio?.balances.blendUsdc ?? "0") +
-      BigInt(portfolio?.balances.circleUsdc ?? "0");
-    const usdc = stroopsToFixed(usdcRaw.toString());
-    const trss = stroopsToFixed(portfolio?.balances.trss);
+    const xlm = portfolio ? stroopsToFixed(portfolio.balances.xlm) : fallbackXlm;
+    const usdcRaw = portfolio
+      ? BigInt(portfolio.balances.blendUsdc ?? "0") + BigInt(portfolio.balances.circleUsdc ?? "0")
+      : null;
+    const usdc = usdcRaw !== null ? stroopsToFixed(usdcRaw.toString()) : fallbackUsdc;
+    const trss = portfolio ? stroopsToFixed(portfolio.balances.trss) : "0.00";
 
     const vaults = (portfolio?.vaults ?? []).map((item) => {
       const lockedShares = BigInt(item.cdpPosition?.lockedShares ?? "0");
@@ -163,9 +213,12 @@ export async function GET(
     return NextResponse.json({
       address,
       funded,
+      partial: funded && portfolio === null,
       balances: { xlm, usdc, trss },
       summary: {
-        totalVaultNavUsd: portfolio ? Number(portfolio.totalPortfolioNavUsdFormatted).toFixed(2) : "0.00",
+        totalVaultNavUsd: portfolio
+          ? Number(portfolio.totalPortfolioNavUsdFormatted).toFixed(2)
+          : "0.00",
         totalDebtTrss: stroopsToFixed(portfolio?.totalTrssDebt, 2),
         activeVaultCount: vaults.length,
         hasLockedCollateral,

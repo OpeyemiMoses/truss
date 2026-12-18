@@ -9,6 +9,21 @@ import {
 
 export const dynamic = "force-dynamic";
 
+async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts) {
+        await new Promise((r) => setTimeout(r, 450 * i));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 export async function GET() {
   try {
     const cfg = assertTestnetConfig({
@@ -18,7 +33,7 @@ export async function GET() {
       rpcUrl: process.env.NEXT_PUBLIC_STELLAR_RPC_URL ?? DEFAULT_TESTNET_RPC_URL,
     });
 
-    const overview = await fetchLiveTestnetOverview(cfg.rpcUrl);
+    const overview = await withRetry(() => fetchLiveTestnetOverview(cfg.rpcUrl), 3);
     return NextResponse.json(overview);
   } catch (err) {
     return NextResponse.json(

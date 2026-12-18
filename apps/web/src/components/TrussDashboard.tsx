@@ -38,6 +38,7 @@ import {
 } from "@truss/stellar";
 import { TrussLockup, TrussMark } from "@/components/brand/TrussLogo";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
+import { formatFriendlyError } from "@/lib/format-error";
 
 type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
 
@@ -207,20 +208,21 @@ export function TrussDashboard() {
     loadMarkets();
   }, [loadMarkets]);
 
-  // Load strictly THIS connected user's portfolio & activity
+  // Load strictly THIS connected user's portfolio & activity (keeps prior snapshot on transient retry)
   const loadUserPortfolio = useCallback(async (address: string) => {
     setLoadingPortfolio(true);
     try {
       const res = await fetch(`/api/wallet/${address}`, { cache: "no-store" });
-      if (!res.ok) throw new Error("Unable to load wallet portfolio.");
+      if (!res.ok) throw new Error("Stellar Testnet is syncing. Click Sync to retry.");
       const data = (await res.json()) as WalletPortfolioResponse;
+      setWalletError(null);
       setPortfolio(data);
       if (data.vaults.length > 0) {
         setDepositVaultId((prev) => prev || data.vaults[0].vaultId);
         setBorrowVaultId((prev) => prev || data.vaults[0].vaultId);
       }
     } catch (err) {
-      setWalletError(err instanceof Error ? err.message : "Could not load wallet data.");
+      setWalletError(formatFriendlyError(err));
     } finally {
       setLoadingPortfolio(false);
     }
@@ -396,7 +398,7 @@ export function TrussDashboard() {
       await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
     } catch (err) {
       setTxState("error");
-      setTxMessage(err instanceof Error ? err.message : "Action could not be completed.");
+      setTxMessage(formatFriendlyError(err, String(payload.type ?? "")));
     }
   }
 
@@ -477,19 +479,32 @@ export function TrussDashboard() {
     );
   }
 
-  async function handleRedeem(vaultId: string) {
+  async function handleRedeem(vault: UserVaultItem) {
     if (!walletAddress) return;
     const shares = Number(redeemSharesInput);
+    const available = Number(vault.unlockedShares);
     if (!Number.isFinite(shares) || shares <= 0) {
       setTxState("error");
       setTxMessage("Enter a valid share amount to withdraw.");
+      return;
+    }
+    if (available <= 0) {
+      setTxState("error");
+      setTxMessage("This vault has no free shares to withdraw yet. Deposit XLM first.");
+      return;
+    }
+    if (shares > available) {
+      setTxState("error");
+      setTxMessage(
+        `You can withdraw up to ${vault.unlockedShares} free shares from ${vault.name}.`
+      );
       return;
     }
     await executeWalletAction(
       {
         type: "vault_redeem",
         sourceAddress: walletAddress,
-        vaultId,
+        vaultId: vault.vaultId,
         shares: BigInt(Math.round(shares * 1e7)).toString(),
         outAsset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
         minAmountOut: "1",
@@ -720,32 +735,39 @@ export function TrussDashboard() {
                   </div>
                 </div>
 
-                {/* User Metrics Grid (Strictly User-Owned Data!) */}
+                {/* User Metrics Grid (Strictly User-Owned Data with Skeleton Loading!) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
-                  <div>
-                    <div className="text-[12px] text-[#8E93A2]">Your Vault Value</div>
-                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
-                      {walletAddress ? `$${portfolio?.summary.totalVaultNavUsd ?? "0.00"}` : "$0.00"}
+                  {[
+                    {
+                      label: "Your Vault Value",
+                      val: walletAddress
+                        ? `$${portfolio?.summary.totalVaultNavUsd ?? "0.00"}`
+                        : "$0.00",
+                    },
+                    {
+                      label: "Wallet XLM",
+                      val: walletAddress ? portfolio?.balances.xlm ?? "0.00" : "0.00",
+                    },
+                    {
+                      label: "Wallet TRSS",
+                      val: walletAddress ? portfolio?.balances.trss ?? "0.00" : "0.00",
+                    },
+                    {
+                      label: "Borrowed TRSS",
+                      val: walletAddress ? portfolio?.summary.totalDebtTrss ?? "0.00" : "0.00",
+                    },
+                  ].map((m) => (
+                    <div key={m.label}>
+                      <div className="text-[12px] text-[#8E93A2]">{m.label}</div>
+                      {walletAddress && loadingPortfolio && !portfolio ? (
+                        <div className="mt-2 h-8 w-28 rounded-lg bg-white/15 animate-pulse" />
+                      ) : (
+                        <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
+                          {m.val}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-[12px] text-[#8E93A2]">Wallet XLM</div>
-                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
-                      {walletAddress ? portfolio?.balances.xlm ?? "0.00" : "0.00"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[12px] text-[#8E93A2]">Wallet TRSS</div>
-                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
-                      {walletAddress ? portfolio?.balances.trss ?? "0.00" : "0.00"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[12px] text-[#8E93A2]">Borrowed TRSS</div>
-                    <div className="mt-1 text-[26px] sm:text-[30px] font-extrabold font-mono tracking-tight">
-                      {walletAddress ? portfolio?.summary.totalDebtTrss ?? "0.00" : "0.00"}
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
                 {/* Companion Status Bar + Quick Action Links */}
@@ -819,10 +841,13 @@ export function TrussDashboard() {
                 ))}
                 {!marketData &&
                   ["XLM", "USDC", "BTC", "ETH"].map((sym) => (
-                    <div key={sym} className="truss-card-light rounded-[20px] p-5 space-y-2">
-                      <div className="text-[12px] text-[#646875]">{sym} / USD</div>
-                      <div className="text-[24px] font-bold font-mono text-[#A0A4B0]">...</div>
-                      <div className="text-[11.5px] text-[#767A87]">Syncing rates</div>
+                    <div key={sym} className="truss-card-light rounded-[20px] p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="h-3.5 w-16 rounded bg-black/[0.08] animate-pulse" />
+                        <div className="h-3.5 w-3.5 rounded bg-black/[0.08] animate-pulse" />
+                      </div>
+                      <div className="h-7 w-24 rounded-md bg-black/[0.1] animate-pulse" />
+                      <div className="h-3 w-20 rounded bg-black/[0.06] animate-pulse" />
                     </div>
                   ))}
               </section>
@@ -859,6 +884,23 @@ export function TrussDashboard() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.05]">
+                        {!marketData &&
+                          [0, 1, 2, 3].map((idx) => (
+                            <tr key={idx}>
+                              <td className="py-3.5">
+                                <div className="h-4 w-12 rounded bg-black/[0.08] animate-pulse" />
+                              </td>
+                              <td className="py-3.5">
+                                <div className="h-4 w-28 rounded bg-black/[0.06] animate-pulse" />
+                              </td>
+                              <td className="py-3.5 text-right">
+                                <div className="ml-auto h-4 w-14 rounded bg-black/[0.08] animate-pulse" />
+                              </td>
+                              <td className="py-3.5 text-right">
+                                <div className="ml-auto h-4 w-12 rounded bg-black/[0.06] animate-pulse" />
+                              </td>
+                            </tr>
+                          ))}
                         {(marketData?.blendReserves ?? []).map((r) => (
                           <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
                             <td className="py-3.5 font-bold text-[#090A0D]">{r.symbol}</td>
@@ -871,14 +913,16 @@ export function TrussDashboard() {
                             </td>
                           </tr>
                         ))}
-                        <tr className="hover:bg-[#FAFAFC]">
-                          <td className="py-3.5 font-bold text-[#090A0D]">XLM</td>
-                          <td className="py-3.5 text-[#525560]">DeFindex Auto-Compound</td>
-                          <td className="py-3.5 text-right font-mono font-semibold text-[#090A0D]">
-                            Active
-                          </td>
-                          <td className="py-3.5 text-right font-mono text-[#525560]">Instant</td>
-                        </tr>
+                        {marketData && (
+                          <tr className="hover:bg-[#FAFAFC]">
+                            <td className="py-3.5 font-bold text-[#090A0D]">XLM</td>
+                            <td className="py-3.5 text-[#525560]">DeFindex Auto-Compound</td>
+                            <td className="py-3.5 text-right font-mono font-semibold text-[#090A0D]">
+                              Active
+                            </td>
+                            <td className="py-3.5 text-right font-mono text-[#525560]">Instant</td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -904,30 +948,38 @@ export function TrussDashboard() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-3.5">
-                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4">
-                      <div className="text-[11.5px] text-[#767A87]">TRSS Supply</div>
-                      <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
-                        {formatStroops(marketData?.trssProtocol?.trssTotalSupply)}
+                    {[
+                      {
+                        label: "TRSS Supply",
+                        val: formatStroops(marketData?.trssProtocol?.trssTotalSupply),
+                      },
+                      {
+                        label: "Total Debt",
+                        val: formatStroops(marketData?.trssProtocol?.totalDebt),
+                      },
+                      {
+                        label: "Reserve XLM",
+                        val: formatStroops(marketData?.trssProtocol?.reserveXlmBalance),
+                      },
+                      {
+                        label: "Reserve USDC",
+                        val: formatStroops(marketData?.trssProtocol?.reserveBlendUsdcBalance),
+                      },
+                    ].map((tile) => (
+                      <div
+                        key={tile.label}
+                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4"
+                      >
+                        <div className="text-[11.5px] text-[#767A87]">{tile.label}</div>
+                        {!marketData ? (
+                          <div className="mt-2 h-6 w-20 rounded bg-black/[0.09] animate-pulse" />
+                        ) : (
+                          <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
+                            {tile.val}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4">
-                      <div className="text-[11.5px] text-[#767A87]">Total Debt</div>
-                      <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
-                        {formatStroops(marketData?.trssProtocol?.totalDebt)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4">
-                      <div className="text-[11.5px] text-[#767A87]">Reserve XLM</div>
-                      <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
-                        {formatStroops(marketData?.trssProtocol?.reserveXlmBalance)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4">
-                      <div className="text-[11.5px] text-[#767A87]">Reserve USDC</div>
-                      <div className="mt-1 text-[18px] font-bold font-mono text-[#090A0D]">
-                        {formatStroops(marketData?.trssProtocol?.reserveBlendUsdcBalance)}
-                      </div>
-                    </div>
+                    ))}
                   </div>
 
                   {(marketData?.trssProtocol?.pegMarkets ?? []).length > 0 && (
@@ -994,6 +1046,25 @@ export function TrussDashboard() {
                       <Wallet className="w-4 h-4" />
                       <span>Connect Wallet</span>
                     </button>
+                  </div>
+                ) : loadingPortfolio && !portfolio ? (
+                  <div className="space-y-4">
+                    {[0, 1].map((idx) => (
+                      <div key={idx} className="truss-card-light rounded-[22px] p-6 space-y-5">
+                        <div className="flex items-start justify-between">
+                          <div className="space-y-2">
+                            <div className="h-5 w-40 rounded bg-black/[0.09] animate-pulse" />
+                            <div className="h-3.5 w-28 rounded bg-black/[0.06] animate-pulse" />
+                          </div>
+                          <div className="h-7 w-20 rounded bg-black/[0.09] animate-pulse" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-3 rounded-xl bg-[#F8F9FB] p-4">
+                          <div className="h-9 rounded bg-black/[0.07] animate-pulse" />
+                          <div className="h-9 rounded bg-black/[0.07] animate-pulse" />
+                          <div className="h-9 rounded bg-black/[0.07] animate-pulse" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (portfolio?.vaults.length ?? 0) === 0 ? (
                   <div className="truss-card-light rounded-[22px] p-10 text-center flex flex-col items-center space-y-4">
@@ -1085,8 +1156,9 @@ export function TrussDashboard() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleRedeem(v.vaultId)}
-                              className="truss-btn-secondary py-1.5 px-2 text-[12.5px] font-semibold text-[#090A0D]"
+                              onClick={() => handleRedeem(v)}
+                              disabled={Number(v.unlockedShares) <= 0 || txState === "busy"}
+                              className="truss-btn-secondary py-1.5 px-2 text-[12.5px] font-semibold text-[#090A0D] disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <span>Withdraw</span>
                               <ArrowRight className="w-3.5 h-3.5" />
@@ -1499,13 +1571,15 @@ export function TrussDashboard() {
                   <div className="rounded-2xl bg-[#F8F9FB] border border-black/[0.07] p-5 space-y-2.5">
                     <div className="text-[12px] text-[#646875]">Estimated receive</div>
                     <div className="flex items-center justify-between gap-3">
-                      <div className="text-[26px] font-bold font-mono text-[#090A0D]">
-                        {quotingSwap
-                          ? "..."
-                          : swapQuote
+                      {quotingSwap ? (
+                        <div className="h-8 w-32 rounded-lg bg-black/[0.09] animate-pulse" />
+                      ) : (
+                        <div className="text-[26px] font-bold font-mono text-[#090A0D]">
+                          {swapQuote
                             ? (Number(swapQuote.expectedAmountOut) / 1e7).toFixed(4)
                             : "0.0000"}
-                      </div>
+                        </div>
+                      )}
                       <select
                         value={swapOutKey}
                         onChange={(e) => setSwapOutKey(e.target.value as "XLM" | "USDC" | "TRSS")}
@@ -1561,6 +1635,19 @@ export function TrussDashboard() {
                   <h3 className="text-[16px] font-bold text-[#090A0D]">Live Liquidity Pools</h3>
                 </div>
                 <div className="space-y-3">
+                  {!marketData &&
+                    [0, 1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 flex items-center justify-between"
+                      >
+                        <div className="space-y-2">
+                          <div className="h-4 w-28 rounded bg-black/[0.08] animate-pulse" />
+                          <div className="h-3 w-40 rounded bg-black/[0.06] animate-pulse" />
+                        </div>
+                        <div className="h-5 w-16 rounded bg-black/[0.08] animate-pulse" />
+                      </div>
+                    ))}
                   {(marketData?.trssProtocol?.pegMarkets ?? []).map((mkt) => (
                     <div
                       key={mkt.pairContractId}
@@ -1641,6 +1728,21 @@ export function TrussDashboard() {
                     <Wallet className="w-4 h-4" />
                     <span>Connect Freighter</span>
                   </button>
+                </div>
+              ) : loadingPortfolio && !portfolio ? (
+                <div className="truss-card-light rounded-[22px] divide-y divide-black/[0.06] overflow-hidden">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="px-6 py-4 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="h-9 w-9 rounded-xl bg-black/[0.08] animate-pulse" />
+                        <div className="space-y-2">
+                          <div className="h-4 w-36 rounded bg-black/[0.08] animate-pulse" />
+                          <div className="h-3 w-24 rounded bg-black/[0.06] animate-pulse" />
+                        </div>
+                      </div>
+                      <div className="h-4 w-20 rounded bg-black/[0.07] animate-pulse" />
+                    </div>
+                  ))}
                 </div>
               ) : (portfolio?.activities.length ?? 0) === 0 ? (
                 <div className="truss-card-light rounded-[22px] p-12 text-center flex flex-col items-center space-y-4">

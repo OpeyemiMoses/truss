@@ -6,6 +6,7 @@ import {
   assertTestnetConfig,
   submitSignedTestnetTx,
 } from "@truss/stellar";
+import { formatFriendlyError } from "@/lib/format-error";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as { signedXdr?: string };
     if (!body.signedXdr) {
       return NextResponse.json(
-        { error: "MISSING_SIGNED_XDR", message: "signedXdr is required." },
+        { error: "MISSING_SIGNED_XDR", message: "Signed transaction is required." },
         { status: 400 }
       );
     }
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error: "TX_SUBMIT_FAILED",
-        message: err instanceof Error ? err.message : "Transaction submission failed.",
+        message: formatFriendlyError(err),
       },
       { status: 400 }
     );
