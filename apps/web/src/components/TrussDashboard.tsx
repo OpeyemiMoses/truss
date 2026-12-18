@@ -852,22 +852,79 @@ export function TrussDashboard() {
     setTxExplorerUrl(null);
     setWalletError(null);
     try {
-      const res = await buildSignSubmitStep(
-        {
-          type: "vault_prepare_exit",
-          sourceAddress: walletAddress,
-          vaultId: vault.vaultId,
-          outAsset,
-          shares: sharesRaw,
-          minOut: "1",
-        },
-        `Step 1 (Unwind & Convert to ${outSymbol}): `
-      );
-      setExitPreparedVaultIds((prev) => ({ ...prev, [vault.vaultId]: true }));
-      setTxState("confirmed");
-      setTxMessage(`Converted non-${outSymbol} positions. Click 2. Withdraw ${outSymbol}.`);
-      setTxExplorerUrl(res.explorerUrl);
-      await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      try {
+        const res = await buildSignSubmitStep(
+          {
+            type: "vault_prepare_exit",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            outAsset,
+            shares: sharesRaw,
+            minOut: "1",
+          },
+          `Step 1 (Unwind & Convert to ${outSymbol}): `
+        );
+        setExitPreparedVaultIds((prev) => ({ ...prev, [vault.vaultId]: true }));
+        setTxState("confirmed");
+        setTxMessage(`Converted non-${outSymbol} positions. Click 2. Withdraw ${outSymbol}.`);
+        setTxExplorerUrl(res.explorerUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      } catch (v3Err) {
+        if (/cancelled|canceled|declined|rejected/i.test(String(v3Err))) throw v3Err;
+        // Legacy vault fallback: unwind non-matching venues then swap to outAsset
+        const totalShares =
+          (Number(vault.unlockedShares) || 0) + (Number(vault.lockedShares) || 0);
+        const ratioBps =
+          totalShares > 0 ? Math.min(10000, Math.max(1, Math.round((shares / totalShares) * 10000))) : 10000;
+        const otherLegs = vault.positions.filter(
+          (p) => p.assetId !== outAsset && BigInt(p.deployedRaw || "0") > 0n
+        );
+        let swapAssetId: string | null = null;
+        let swapAmountRaw = 0n;
+        let lastUrl: string | null = null;
+
+        for (const leg of otherLegs) {
+          const pullRaw =
+            ratioBps >= 9990
+              ? BigInt(leg.deployedRaw)
+              : (BigInt(leg.deployedRaw) * BigInt(ratioBps)) / 10000n;
+          if (pullRaw <= 0n) continue;
+          const r = await buildSignSubmitStep(
+            {
+              type: "vault_withdraw_from_venue",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              allocIndex: leg.index,
+              amount: pullRaw.toString(),
+            },
+            `Unwinding ${leg.protocol} ${leg.asset}: `
+          );
+          lastUrl = r.explorerUrl;
+          swapAssetId = leg.assetId;
+          swapAmountRaw += pullRaw;
+        }
+
+        if (swapAssetId && swapAmountRaw > 0n) {
+          const swapRes = await buildSignSubmitStep(
+            {
+              type: "vault_swap_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              path: [swapAssetId, outAsset],
+              amountIn: swapAmountRaw.toString(),
+              amountOutMin: "1",
+            },
+            `Converting to ${outSymbol}: `
+          );
+          lastUrl = swapRes.explorerUrl;
+        }
+
+        setExitPreparedVaultIds((prev) => ({ ...prev, [vault.vaultId]: true }));
+        setTxState("confirmed");
+        setTxMessage(`Converted non-${outSymbol} positions. Click 2. Withdraw ${outSymbol}.`);
+        setTxExplorerUrl(lastUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      }
     } catch (err) {
       setTxState("error");
       setTxMessage(formatFriendlyError(err, "vault_prepare_exit"));
@@ -927,27 +984,142 @@ export function TrussDashboard() {
     setTxExplorerUrl(null);
     setWalletError(null);
     try {
-      await buildSignSubmitStep(
-        {
-          type: "vault_rebalance_prepare",
-          sourceAddress: walletAddress,
-          vaultId: vault.vaultId,
-        },
-        "Step 1/2 (Rebalance & Convert): "
-      );
-      const step2 = await buildSignSubmitStep(
-        {
-          type: "vault_deploy_all_idle",
-          sourceAddress: walletAddress,
-          vaultId: vault.vaultId,
-          minOutBps: 9000,
-        },
-        "Step 2/2 (Deploy to Targets): "
-      );
-      setTxState("confirmed");
-      setTxMessage(`Rebalanced ${vault.name} to target strategy weights.`);
-      setTxExplorerUrl(step2.explorerUrl);
-      await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      try {
+        await buildSignSubmitStep(
+          {
+            type: "vault_rebalance_prepare",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+          },
+          "Step 1/2 (Rebalance & Convert): "
+        );
+        const step2 = await buildSignSubmitStep(
+          {
+            type: "vault_deploy_all_idle",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            minOutBps: 9000,
+          },
+          "Step 2/2 (Deploy to Targets): "
+        );
+        setTxState("confirmed");
+        setTxMessage(`Rebalanced ${vault.name} to target strategy weights.`);
+        setTxExplorerUrl(step2.explorerUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      } catch (v3Err) {
+        if (/cancelled|canceled|declined|rejected/i.test(String(v3Err))) throw v3Err;
+        // Legacy vault fallback: unwind deployed venues -> swap excess asset -> deploy idle per asset
+        const xlmId = VERIFIED_TESTNET_TOKENS.XLM.contractId;
+        const usdcId = VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId;
+        const xlmUsd = liveXlmPriceUsd || 0.12;
+        const usdcUsd = portfolio?.prices?.usdcUsd || 1.0;
+
+        let totalXlmRaw = BigInt(Math.round((Number(vault.idleXlm) || 0) * 1e7));
+        let totalUsdcRaw = BigInt(Math.round((Number(vault.idleUsdc) || 0) * 1e7));
+
+        for (const leg of vault.positions) {
+          const dep = BigInt(leg.deployedRaw || "0");
+          if (dep <= 0n) continue;
+          await buildSignSubmitStep(
+            {
+              type: "vault_withdraw_from_venue",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              allocIndex: leg.index,
+              amount: dep.toString(),
+            },
+            `Unwinding ${leg.protocol} ${leg.asset}: `
+          );
+          if (leg.assetId === usdcId) totalUsdcRaw += dep;
+          else totalXlmRaw += dep;
+        }
+
+        const xlmValUsd = (Number(totalXlmRaw) / 1e7) * xlmUsd;
+        const usdcValUsd = (Number(totalUsdcRaw) / 1e7) * usdcUsd;
+        const totalUsd = xlmValUsd + usdcValUsd;
+        const targetUsdcPct = vault.positions
+          .filter((p) => p.assetId === usdcId)
+          .reduce((s, p) => s + p.weightPct, 0);
+        const targetXlmPct = vault.positions
+          .filter((p) => p.assetId === xlmId)
+          .reduce((s, p) => s + p.weightPct, 0);
+
+        const targetUsdcUsd = totalUsd * (targetUsdcPct / 100);
+        const diffUsdcUsd = targetUsdcUsd - usdcValUsd;
+
+        let lastUrl: string | null = null;
+        if (diffUsdcUsd > 0.1 && totalXlmRaw > 0n) {
+          // Need more USDC: swap excess XLM -> USDC
+          const swapXlmRaw = BigInt(
+            Math.min(Number(totalXlmRaw), Math.floor((diffUsdcUsd / xlmUsd) * 1e7))
+          );
+          if (swapXlmRaw > 0n) {
+            const r = await buildSignSubmitStep(
+              {
+                type: "vault_swap_idle",
+                sourceAddress: walletAddress,
+                vaultId: vault.vaultId,
+                path: [xlmId, usdcId],
+                amountIn: swapXlmRaw.toString(),
+                amountOutMin: "1",
+              },
+              "Converting excess XLM to USDC: "
+            );
+            lastUrl = r.explorerUrl;
+          }
+        } else if (diffUsdcUsd < -0.1 && totalUsdcRaw > 0n) {
+          // Need more XLM: swap excess USDC -> XLM
+          const swapUsdcRaw = BigInt(
+            Math.min(Number(totalUsdcRaw), Math.floor((Math.abs(diffUsdcUsd) / usdcUsd) * 1e7))
+          );
+          if (swapUsdcRaw > 0n) {
+            const r = await buildSignSubmitStep(
+              {
+                type: "vault_swap_idle",
+                sourceAddress: walletAddress,
+                vaultId: vault.vaultId,
+                path: [usdcId, xlmId],
+                amountIn: swapUsdcRaw.toString(),
+                amountOutMin: "1",
+              },
+              "Converting excess USDC to XLM: "
+            );
+            lastUrl = r.explorerUrl;
+          }
+        }
+
+        if (targetUsdcPct > 0) {
+          const r = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: usdcId,
+              minOutBps: 9000,
+            },
+            "Deploying USDC to venues: "
+          );
+          lastUrl = r.explorerUrl;
+        }
+        if (targetXlmPct > 0) {
+          const r = await buildSignSubmitStep(
+            {
+              type: "vault_allocate_idle",
+              sourceAddress: walletAddress,
+              vaultId: vault.vaultId,
+              asset: xlmId,
+              minOutBps: 9000,
+            },
+            "Deploying XLM to venues: "
+          );
+          lastUrl = r.explorerUrl;
+        }
+
+        setTxState("confirmed");
+        setTxMessage(`Rebalanced ${vault.name} to target strategy weights.`);
+        setTxExplorerUrl(lastUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      }
     } catch (err) {
       setTxState("error");
       setTxMessage(formatFriendlyError(err, "vault_rebalance_prepare"));
