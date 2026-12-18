@@ -34,6 +34,7 @@ import {
   SlidersHorizontal,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   DEPLOYED_TRUSS_TESTNET_CONTRACTS,
@@ -420,6 +421,15 @@ export function TrussDashboard() {
   useEffect(() => {
     loadMarkets();
   }, [loadMarkets]);
+
+  useEffect(() => {
+    if (!builderOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBuilderOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [builderOpen]);
 
   // Load strictly THIS connected user's portfolio & activity (keeps prior snapshot on transient retry)
   const loadUserPortfolio = useCallback(async (address: string) => {
@@ -2069,9 +2079,9 @@ export function TrussDashboard() {
               TAB 2: VAULTS (YOUR OWNED VAULTS + STRATEGY BUILDER)
              ================================================================ */}
           {activeTab === "vaults" && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-              {/* Left (or Full Width when Builder is Collapsed): My Strategies */}
-              <div className={`${builderOpen ? "lg:col-span-7" : "lg:col-span-12"} space-y-5`}>
+            <div className="space-y-5">
+              {/* Full-Width My Strategies */}
+              <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-[20px] font-bold text-[#090A0D]">My Strategies</h2>
                   <div className="flex items-center gap-4">
@@ -2087,20 +2097,11 @@ export function TrussDashboard() {
                     )}
                     <button
                       type="button"
-                      onClick={() => setBuilderOpen((prev) => !prev)}
+                      onClick={() => setBuilderOpen(true)}
                       className="truss-btn-primary inline-flex items-center gap-1.5 bg-[#090A0D] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#1E2028]"
                     >
-                      {builderOpen ? (
-                        <>
-                          <ChevronUp className="w-3.5 h-3.5" />
-                          <span>Close Builder</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>New Strategy</span>
-                        </>
-                      )}
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Strategy</span>
                     </button>
                   </div>
                 </div>
@@ -2816,284 +2817,6 @@ export function TrussDashboard() {
                   </div>
                 )}
               </div>
-
-              {/* Right: Collapsible Strategy Builder (Opens on + New Strategy) */}
-              {builderOpen && (
-              <div className="lg:col-span-5">
-                <form
-                  onSubmit={handleCreateVault}
-                  className="truss-card-light rounded-[22px] p-7 space-y-5"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
-                      <h3 className="text-[17px] font-bold text-[#090A0D]">
-                        Strategy Builder
-                      </h3>
-                      <InfoTip
-                        align="left"
-                        text="Pick Stellar yield venues with +, set weights to 100%, and deploy your personal strategy vault."
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setBuilderOpen(false)}
-                      className="truss-underline text-[12px] font-medium text-[#525560] hover:text-[#090A0D]"
-                    >
-                      Close
-                    </button>
-                  </div>
-
-                  {/* Live Projected Blended APY Summary Strip */}
-                  <div className="rounded-xl bg-[#090A0D] text-white px-4 py-3 flex items-center justify-between gap-4">
-                    <div className="inline-flex items-center gap-1.5 text-[11.5px] uppercase tracking-wider text-[#9CA1B0]">
-                      <span>Projected APY</span>
-                      <InfoTip
-                        surface="dark"
-                        align="left"
-                        text={`Live weighted APY from Stellar pools${composerProjectedApr !== null ? ` (${formatRatePct(composerProjectedApr)} base APR)` : ""}. Updates as you pick venues or adjust weights.`}
-                      />
-                    </div>
-                    <div className="text-right font-mono shrink-0">
-                      {!marketData ? (
-                        <div className="h-6 w-20 rounded bg-white/15 animate-pulse ml-auto" />
-                      ) : (
-                        <div className="text-[22px] font-extrabold leading-tight">
-                          {formatRatePct(composerProjectedApy)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Quick Strategy Presets */}
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-black/[0.06] pb-3.5 text-[12px]">
-                    {STRATEGY_PRESETS.map((preset) => (
-                      <div key={preset.symbol} className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          data-active={vaultSymbol === preset.symbol ? "true" : "false"}
-                          onClick={() => {
-                            setVaultName(preset.name);
-                            setVaultSymbol(preset.symbol);
-                            setBlendUsdcInput(String(preset.blendUsdc));
-                            setBlendXlmInput(String(preset.blendXlm));
-                            setDefindexXlmInput(String(preset.defindexXlm));
-                          }}
-                          className={`truss-underline py-0.5 font-semibold ${
-                            vaultSymbol === preset.symbol
-                              ? "text-[#090A0D]"
-                              : "text-[#525560] hover:text-[#090A0D]"
-                          }`}
-                        >
-                          {preset.name}
-                        </button>
-                        <InfoTip align="center" text={preset.summary} />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
-                      <div>Strategy Name</div>
-                      <input
-                        type="text"
-                        value={vaultName}
-                        onChange={(e) => setVaultName(e.target.value)}
-                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                    <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
-                      <div>Symbol</div>
-                      <input
-                        type="text"
-                        maxLength={8}
-                        value={vaultSymbol}
-                        onChange={(e) => setVaultSymbol(e.target.value)}
-                        className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Visual Monochrome Allocation Bar */}
-                  <div className="space-y-2">
-                    <div className="h-2 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
-                      <div
-                        style={{
-                          width: `${Math.min(100, blendUsdcPct)}%`,
-                        }}
-                        className="bg-[#090A0D] transition-all"
-                      />
-                      <div
-                        style={{
-                          width: `${Math.min(100 - Math.min(100, blendUsdcPct), blendXlmPct)}%`,
-                        }}
-                        className="bg-[#525560] transition-all"
-                      />
-                      <div
-                        style={{
-                          width: `${Math.max(
-                            0,
-                            Math.min(
-                              100 - Math.min(100, blendUsdcPct + blendXlmPct),
-                              defindexXlmPct
-                            )
-                          )}%`,
-                        }}
-                        className="bg-[#A0A4B0] transition-all"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11.5px] font-mono">
-                      <span className="text-[#767A87]">Allocation</span>
-                      <span
-                        className={
-                          totalAllocationPct === 100
-                            ? "font-bold text-[#090A0D]"
-                            : "font-bold text-[#DC2626]"
-                        }
-                      >
-                        {totalAllocationPct}% / 100%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Interactive + / - Yield Venue Picker & Weight Inputs */}
-                  <div className="space-y-2.5">
-                    {[
-                      {
-                        key: "blendUsdc" as const,
-                        label: "Blend · USDC",
-                        protocolKey: "blend" as ProtocolKey,
-                        apy: liveBlendUsdcApy,
-                        tvl: formatCompactUsd(liveBlendUsdcReserve?.tvlUsd),
-                        active: blendUsdcPct > 0,
-                        tip:
-                          liveBlendUsdcUtil !== null
-                            ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% utilized, ${formatRatePct(liveBlendUsdcApr)} base APR).`
-                            : "Borrower interest paid on Blend V2 USDC lending pool.",
-                        value: blendUsdcInput,
-                        onChange: (v: string) => setBlendUsdcInput(v),
-                        onFillRemaining: () => {
-                          const rem = Math.max(0, 100 - blendXlmPct - defindexXlmPct);
-                          setBlendUsdcInput(String(rem));
-                        },
-                      },
-                      {
-                        key: "blendXlm" as const,
-                        label: "Blend · XLM",
-                        protocolKey: "blend" as ProtocolKey,
-                        apy: liveBlendXlmApy,
-                        tvl: formatCompactUsd(liveBlendXlmReserve?.tvlUsd),
-                        active: blendXlmPct > 0,
-                        tip:
-                          liveBlendXlmUtil !== null
-                            ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% utilized, ${formatRatePct(liveBlendXlmApr)} base APR).`
-                            : "Borrower interest paid on Blend V2 XLM lending pool.",
-                        value: blendXlmInput,
-                        onChange: (v: string) => setBlendXlmInput(v),
-                        onFillRemaining: () => {
-                          const rem = Math.max(0, 100 - blendUsdcPct - defindexXlmPct);
-                          setBlendXlmInput(String(rem));
-                        },
-                      },
-                      {
-                        key: "defindexXlm" as const,
-                        label: "DeFindex · XLM",
-                        protocolKey: "defindex" as ProtocolKey,
-                        apy: liveDefindexXlmApy,
-                        tvl: "Auto",
-                        active: defindexXlmPct > 0,
-                        tip: `Auto-compounded Blend XLM lending via DeFindex Vault (${formatRatePct(liveDefindexXlmApr)} base APR).`,
-                        value: defindexXlmInput,
-                        onChange: (v: string) => setDefindexXlmInput(v),
-                        onFillRemaining: () => {
-                          const rem = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
-                          setDefindexXlmInput(String(rem));
-                        },
-                      },
-                    ].map((row) => (
-                      <div
-                        key={row.label}
-                        className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
-                          row.active
-                            ? "bg-[#F8F9FB] border-black/[0.12]"
-                            : "bg-white border-black/[0.06] opacity-75"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => toggleBuilderVenue(row.key)}
-                            title={row.active ? `Remove ${row.label}` : `Add ${row.label}`}
-                            className={`h-7 w-7 shrink-0 rounded-[8px] flex items-center justify-center border transition-colors ${
-                              row.active
-                                ? "bg-[#090A0D] border-[#090A0D] text-white"
-                                : "bg-white border-black/[0.14] text-[#090A0D] hover:bg-[#090A0D] hover:text-white"
-                            }`}
-                          >
-                            {row.active ? (
-                              <Minus className="w-3.5 h-3.5" />
-                            ) : (
-                              <Plus className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                          <ProtocolLogo protocol={row.protocolKey} size={26} />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1">
-                              <span className="text-[12.5px] font-semibold text-[#090A0D] truncate">
-                                {row.label}
-                              </span>
-                              <InfoTip align="left" text={row.tip} />
-                            </div>
-                            <div className="text-[11px] font-mono text-[#646875]">
-                              {formatRatePct(row.apy)} · {row.tvl}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={row.onFillRemaining}
-                            className="text-[10.5px] font-mono font-bold uppercase text-[#646875] hover:text-[#090A0D]"
-                            title="Fill remaining percentage to reach 100%"
-                          >
-                            Max
-                          </button>
-                          <div className="relative flex items-center">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={1}
-                              value={row.value}
-                              onChange={(e) => row.onChange(e.target.value)}
-                              className="w-[70px] rounded-[10px] border border-black/[0.12] bg-white pl-2.5 pr-6 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
-                            />
-                            <span className="pointer-events-none absolute right-2 text-[12px] font-mono text-[#767A87]">
-                              %
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={!walletAddress || txState === "busy" || totalAllocationPct !== 100}
-                    className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>
-                      {!walletAddress
-                        ? "Connect Wallet First"
-                        : totalAllocationPct !== 100
-                          ? `Adjust Weights to 100% (${totalAllocationPct}%)`
-                          : "Create Strategy Vault"}
-                    </span>
-                  </button>
-                </form>
-              </div>
-              )}
             </div>
           )}
 
@@ -3800,6 +3523,290 @@ export function TrussDashboard() {
           )}
         </main>
       </div>
+
+      {/* ====================================================================
+          CENTERED STRATEGY BUILDER MODAL
+         ==================================================================== */}
+      {builderOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Strategy Builder"
+          onClick={() => setBuilderOpen(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#090A0D]/45 backdrop-blur-[3px] p-4 sm:p-6 overflow-y-auto"
+        >
+          <form
+            onSubmit={handleCreateVault}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[490px] rounded-[24px] bg-white border border-black/[0.08] shadow-[0_32px_70px_-20px_rgba(9,10,13,0.45)] p-6 sm:p-7 space-y-5 my-auto"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#090A0D]" />
+                <h3 className="text-[17px] font-bold text-[#090A0D]">Strategy Builder</h3>
+                <InfoTip
+                  align="left"
+                  text="Pick Stellar yield venues with +, set weights to 100%, and deploy your personal strategy vault."
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setBuilderOpen(false)}
+                aria-label="Close Strategy Builder"
+                className="h-8 w-8 rounded-[10px] border border-black/[0.08] flex items-center justify-center text-[#525560] hover:text-[#090A0D] hover:border-black/25 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Live Projected Blended APY Summary Strip */}
+            <div className="rounded-xl bg-[#090A0D] text-white px-4 py-3 flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-1.5 text-[11.5px] uppercase tracking-wider text-[#9CA1B0]">
+                <span>Projected APY</span>
+                <InfoTip
+                  surface="dark"
+                  align="left"
+                  text={`Live weighted APY from Stellar pools${composerProjectedApr !== null ? ` (${formatRatePct(composerProjectedApr)} base APR)` : ""}. Updates as you pick venues or adjust weights.`}
+                />
+              </div>
+              <div className="text-right font-mono shrink-0">
+                {!marketData ? (
+                  <div className="h-6 w-20 rounded bg-white/15 animate-pulse ml-auto" />
+                ) : (
+                  <div className="text-[22px] font-extrabold leading-tight">
+                    {formatRatePct(composerProjectedApy)}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Quick Strategy Presets */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-black/[0.06] pb-3.5 text-[12px]">
+              {STRATEGY_PRESETS.map((preset) => (
+                <div key={preset.symbol} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-active={vaultSymbol === preset.symbol ? "true" : "false"}
+                    onClick={() => {
+                      setVaultName(preset.name);
+                      setVaultSymbol(preset.symbol);
+                      setBlendUsdcInput(String(preset.blendUsdc));
+                      setBlendXlmInput(String(preset.blendXlm));
+                      setDefindexXlmInput(String(preset.defindexXlm));
+                    }}
+                    className={`truss-underline py-0.5 font-semibold ${
+                      vaultSymbol === preset.symbol
+                        ? "text-[#090A0D]"
+                        : "text-[#525560] hover:text-[#090A0D]"
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                  <InfoTip align="center" text={preset.summary} />
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                <div>Strategy Name</div>
+                <input
+                  type="text"
+                  value={vaultName}
+                  onChange={(e) => setVaultName(e.target.value)}
+                  className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5 text-[12px] font-medium text-[#525560]">
+                <div>Symbol</div>
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={vaultSymbol}
+                  onChange={(e) => setVaultSymbol(e.target.value)}
+                  className="w-full rounded-[10px] border border-black/[0.12] bg-[#FAFAFC] px-3.5 py-2 text-[13px] font-mono text-[#090A0D] focus:border-[#090A0D] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Visual Monochrome Allocation Bar */}
+            <div className="space-y-2">
+              <div className="h-2 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
+                <div
+                  style={{ width: `${Math.min(100, blendUsdcPct)}%` }}
+                  className="bg-[#090A0D] transition-all"
+                />
+                <div
+                  style={{
+                    width: `${Math.min(100 - Math.min(100, blendUsdcPct), blendXlmPct)}%`,
+                  }}
+                  className="bg-[#525560] transition-all"
+                />
+                <div
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(
+                        100 - Math.min(100, blendUsdcPct + blendXlmPct),
+                        defindexXlmPct
+                      )
+                    )}%`,
+                  }}
+                  className="bg-[#A0A4B0] transition-all"
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11.5px] font-mono">
+                <span className="text-[#767A87]">Allocation</span>
+                <span
+                  className={
+                    totalAllocationPct === 100
+                      ? "font-bold text-[#090A0D]"
+                      : "font-bold text-[#DC2626]"
+                  }
+                >
+                  {totalAllocationPct}% / 100%
+                </span>
+              </div>
+            </div>
+
+            {/* Interactive + / - Yield Venue Picker & Weight Inputs */}
+            <div className="space-y-2.5">
+              {[
+                {
+                  key: "blendUsdc" as const,
+                  label: "Blend · USDC",
+                  protocolKey: "blend" as ProtocolKey,
+                  apy: liveBlendUsdcApy,
+                  tvl: formatCompactUsd(liveBlendUsdcReserve?.tvlUsd),
+                  active: blendUsdcPct > 0,
+                  tip:
+                    liveBlendUsdcUtil !== null
+                      ? `Borrower interest on Blend V2 USDC pool (${liveBlendUsdcUtil}% utilized, ${formatRatePct(liveBlendUsdcApr)} base APR).`
+                      : "Borrower interest paid on Blend V2 USDC lending pool.",
+                  value: blendUsdcInput,
+                  onChange: (v: string) => setBlendUsdcInput(v),
+                  onFillRemaining: () => {
+                    const rem = Math.max(0, 100 - blendXlmPct - defindexXlmPct);
+                    setBlendUsdcInput(String(rem));
+                  },
+                },
+                {
+                  key: "blendXlm" as const,
+                  label: "Blend · XLM",
+                  protocolKey: "blend" as ProtocolKey,
+                  apy: liveBlendXlmApy,
+                  tvl: formatCompactUsd(liveBlendXlmReserve?.tvlUsd),
+                  active: blendXlmPct > 0,
+                  tip:
+                    liveBlendXlmUtil !== null
+                      ? `Borrower interest on Blend V2 XLM pool (${liveBlendXlmUtil}% utilized, ${formatRatePct(liveBlendXlmApr)} base APR).`
+                      : "Borrower interest paid on Blend V2 XLM lending pool.",
+                  value: blendXlmInput,
+                  onChange: (v: string) => setBlendXlmInput(v),
+                  onFillRemaining: () => {
+                    const rem = Math.max(0, 100 - blendUsdcPct - defindexXlmPct);
+                    setBlendXlmInput(String(rem));
+                  },
+                },
+                {
+                  key: "defindexXlm" as const,
+                  label: "DeFindex · XLM",
+                  protocolKey: "defindex" as ProtocolKey,
+                  apy: liveDefindexXlmApy,
+                  tvl: "Auto",
+                  active: defindexXlmPct > 0,
+                  tip: `Auto-compounded Blend XLM lending via DeFindex Vault (${formatRatePct(liveDefindexXlmApr)} base APR).`,
+                  value: defindexXlmInput,
+                  onChange: (v: string) => setDefindexXlmInput(v),
+                  onFillRemaining: () => {
+                    const rem = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
+                    setDefindexXlmInput(String(rem));
+                  },
+                },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                    row.active
+                      ? "bg-[#F8F9FB] border-black/[0.12]"
+                      : "bg-white border-black/[0.06] opacity-75"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleBuilderVenue(row.key)}
+                      title={row.active ? `Remove ${row.label}` : `Add ${row.label}`}
+                      className={`h-7 w-7 shrink-0 rounded-[8px] flex items-center justify-center border transition-colors ${
+                        row.active
+                          ? "bg-[#090A0D] border-[#090A0D] text-white"
+                          : "bg-white border-black/[0.14] text-[#090A0D] hover:bg-[#090A0D] hover:text-white"
+                      }`}
+                    >
+                      {row.active ? (
+                        <Minus className="w-3.5 h-3.5" />
+                      ) : (
+                        <Plus className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    <ProtocolLogo protocol={row.protocolKey} size={26} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[12.5px] font-semibold text-[#090A0D] truncate">
+                          {row.label}
+                        </span>
+                        <InfoTip align="left" text={row.tip} />
+                      </div>
+                      <div className="text-[11px] font-mono text-[#646875]">
+                        {formatRatePct(row.apy)} · {row.tvl}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={row.onFillRemaining}
+                      className="text-[10.5px] font-mono font-bold uppercase text-[#646875] hover:text-[#090A0D]"
+                      title="Fill remaining percentage to reach 100%"
+                    >
+                      Max
+                    </button>
+                    <div className="relative flex items-center">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={row.value}
+                        onChange={(e) => row.onChange(e.target.value)}
+                        className="w-[70px] rounded-[10px] border border-black/[0.12] bg-white pl-2.5 pr-6 py-1.5 text-right text-[13px] font-mono font-bold text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                      />
+                      <span className="pointer-events-none absolute right-2 text-[12px] font-mono text-[#767A87]">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={!walletAddress || txState === "busy" || totalAllocationPct !== 100}
+              className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
+            >
+              <Plus className="w-4 h-4" />
+              <span>
+                {!walletAddress
+                  ? "Connect Wallet First"
+                  : totalAllocationPct !== 100
+                    ? `Adjust Weights to 100% (${totalAllocationPct}%)`
+                    : "Create Strategy Vault"}
+              </span>
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
