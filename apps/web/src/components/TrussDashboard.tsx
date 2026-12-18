@@ -163,22 +163,48 @@ const SWAP_ASSETS = [
   { key: "TRSS", label: "TRSS", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken },
 ] as const;
 
+type VenueKey =
+  | "blendUsdc"
+  | "blendXlm"
+  | "blendWeth"
+  | "blendWbtc"
+  | "defindexXlm"
+  | "defindexUsdc";
+
 const STRATEGY_PRESETS = [
   {
     name: "Balanced Multi-Venue",
     symbol: "tBAL",
     blendUsdc: 50,
     blendXlm: 30,
+    blendWeth: 0,
+    blendWbtc: 0,
     defindexXlm: 20,
+    defindexUsdc: 0,
     summary:
       "50% Blend USDC + 30% Blend XLM + 20% DeFindex XLM. Balances stable USDC lending yield with native XLM growth and auto-compounding.",
+  },
+  {
+    name: "Blue-Chip Multi-Asset",
+    symbol: "tBLUE",
+    blendUsdc: 0,
+    blendXlm: 0,
+    blendWeth: 40,
+    blendWbtc: 30,
+    defindexXlm: 0,
+    defindexUsdc: 30,
+    summary:
+      "40% Blend wETH + 30% Blend wBTC + 30% DeFindex USDC. Auto-converts single-asset XLM or USDC deposits across BTC, ETH, and USDC yield pools.",
   },
   {
     name: "Collateral Yield",
     symbol: "tCOL",
     blendUsdc: 0,
     blendXlm: 60,
+    blendWeth: 0,
+    blendWbtc: 0,
     defindexXlm: 40,
+    defindexUsdc: 0,
     summary:
       "60% Blend XLM + 40% DeFindex XLM. Stays 100% in native XLM across two instant-withdrawal venues, built for locking shares to borrow TRSS.",
   },
@@ -187,7 +213,10 @@ const STRATEGY_PRESETS = [
     symbol: "tLND",
     blendUsdc: 60,
     blendXlm: 40,
+    blendWeth: 0,
+    blendWbtc: 0,
     defindexXlm: 0,
+    defindexUsdc: 0,
     summary:
       "60% Blend USDC + 40% Blend XLM. Concentrates strictly in Blend lending reserves for direct pool yield and deep instant liquidity.",
   },
@@ -247,18 +276,25 @@ export function TrussDashboard() {
   const [txMessage, setTxMessage] = useState<string | null>(null);
   const [txExplorerUrl, setTxExplorerUrl] = useState<string | null>(null);
 
-  // Vault builder state (collapsed by default, direct percentage number inputs)
+  // Vault builder state (collapsed by default, direct percentage number inputs across all 6 live venues)
   const [builderOpen, setBuilderOpen] = useState(false);
   const [vaultName, setVaultName] = useState("Balanced Multi-Venue");
   const [vaultSymbol, setVaultSymbol] = useState("tBAL");
   const [blendUsdcInput, setBlendUsdcInput] = useState("50");
   const [blendXlmInput, setBlendXlmInput] = useState("30");
+  const [blendWethInput, setBlendWethInput] = useState("0");
+  const [blendWbtcInput, setBlendWbtcInput] = useState("0");
   const [defindexXlmInput, setDefindexXlmInput] = useState("20");
+  const [defindexUsdcInput, setDefindexUsdcInput] = useState("0");
 
   const blendUsdcPct = Math.max(0, Math.min(100, Number(blendUsdcInput) || 0));
   const blendXlmPct = Math.max(0, Math.min(100, Number(blendXlmInput) || 0));
+  const blendWethPct = Math.max(0, Math.min(100, Number(blendWethInput) || 0));
+  const blendWbtcPct = Math.max(0, Math.min(100, Number(blendWbtcInput) || 0));
   const defindexXlmPct = Math.max(0, Math.min(100, Number(defindexXlmInput) || 0));
-  const totalAllocationPct = blendUsdcPct + blendXlmPct + defindexXlmPct;
+  const defindexUsdcPct = Math.max(0, Math.min(100, Number(defindexUsdcInput) || 0));
+  const totalAllocationPct =
+    blendUsdcPct + blendXlmPct + blendWethPct + blendWbtcPct + defindexXlmPct + defindexUsdcPct;
 
   // Deposit / Redeem quick inputs & per-vault Deposit/Withdraw tab state
   const [selectedVaultId, setSelectedVaultId] = useState("");
@@ -269,77 +305,126 @@ export function TrussDashboard() {
   const [vaultAssetChoice, setVaultAssetChoice] = useState<Record<string, "XLM" | "USDC">>({});
   const [convertedVaultIds, setConvertedVaultIds] = useState<Record<string, boolean>>({});
   const [exitPreparedVaultIds, setExitPreparedVaultIds] = useState<Record<string, boolean>>({});
-  const [depositSwapPreview, setDepositSwapPreview] = useState<{
-    inAmt: string;
-    inSym: string;
-    outAmt: string;
-    outSym: string;
-  } | null>(null);
+  const [depositSwapPreview, setDepositSwapPreview] = useState<
+    Array<{
+      inAmt: string;
+      inSym: string;
+      outAmt: string;
+      outSym: string;
+    }>
+  >([]);
   const [loadingDepositPreview, setLoadingDepositPreview] = useState(false);
 
   // Deployed Strategy Management editor state
   const [editingVaultId, setEditingVaultId] = useState<string | null>(null);
   const [editBlendUsdcInput, setEditBlendUsdcInput] = useState("50");
   const [editBlendXlmInput, setEditBlendXlmInput] = useState("30");
+  const [editBlendWethInput, setEditBlendWethInput] = useState("0");
+  const [editBlendWbtcInput, setEditBlendWbtcInput] = useState("0");
   const [editDefindexXlmInput, setEditDefindexXlmInput] = useState("20");
+  const [editDefindexUsdcInput, setEditDefindexUsdcInput] = useState("0");
 
   const editBlendUsdcPct = Math.max(0, Math.min(100, Number(editBlendUsdcInput) || 0));
   const editBlendXlmPct = Math.max(0, Math.min(100, Number(editBlendXlmInput) || 0));
+  const editBlendWethPct = Math.max(0, Math.min(100, Number(editBlendWethInput) || 0));
+  const editBlendWbtcPct = Math.max(0, Math.min(100, Number(editBlendWbtcInput) || 0));
   const editDefindexXlmPct = Math.max(0, Math.min(100, Number(editDefindexXlmInput) || 0));
-  const editTotalPct = editBlendUsdcPct + editBlendXlmPct + editDefindexXlmPct;
+  const editDefindexUsdcPct = Math.max(0, Math.min(100, Number(editDefindexUsdcInput) || 0));
+  const editTotalPct =
+    editBlendUsdcPct +
+    editBlendXlmPct +
+    editBlendWethPct +
+    editBlendWbtcPct +
+    editDefindexXlmPct +
+    editDefindexUsdcPct;
 
   // Live on-chain venue yield rates derived directly from Blend V2 & DeFindex Stellar Testnet pools
   const liveBlendUsdcReserve = marketData?.blendReserves.find((r) => r.tokenKey === "BLEND_USDC");
   const liveBlendXlmReserve = marketData?.blendReserves.find((r) => r.tokenKey === "XLM");
+  const liveBlendWethReserve = marketData?.blendReserves.find((r) => r.tokenKey === "BLEND_WETH");
+  const liveBlendWbtcReserve = marketData?.blendReserves.find((r) => r.tokenKey === "BLEND_WBTC");
+
   const liveBlendUsdcApy = liveBlendUsdcReserve?.supplyApyPct ?? null;
   const liveBlendUsdcApr = liveBlendUsdcReserve?.supplyAprPct ?? null;
   const liveBlendUsdcUtil = liveBlendUsdcReserve
     ? Number((liveBlendUsdcReserve.utilizationBps / 100).toFixed(1))
     : null;
+
   const liveBlendXlmApy = liveBlendXlmReserve?.supplyApyPct ?? null;
   const liveBlendXlmApr = liveBlendXlmReserve?.supplyAprPct ?? null;
   const liveBlendXlmUtil = liveBlendXlmReserve
     ? Number((liveBlendXlmReserve.utilizationBps / 100).toFixed(1))
     : null;
+
+  const liveBlendWethApy = liveBlendWethReserve?.supplyApyPct ?? null;
+  const liveBlendWethApr = liveBlendWethReserve?.supplyAprPct ?? null;
+  const liveBlendWethUtil = liveBlendWethReserve
+    ? Number((liveBlendWethReserve.utilizationBps / 100).toFixed(1))
+    : null;
+
+  const liveBlendWbtcApy = liveBlendWbtcReserve?.supplyApyPct ?? null;
+  const liveBlendWbtcApr = liveBlendWbtcReserve?.supplyAprPct ?? null;
+  const liveBlendWbtcUtil = liveBlendWbtcReserve
+    ? Number((liveBlendWbtcReserve.utilizationBps / 100).toFixed(1))
+    : null;
+
   const liveDefindexXlmApy =
     liveBlendXlmApr !== null
       ? Number(((Math.pow(1 + liveBlendXlmApr / 100 / 365, 365) - 1) * 100).toFixed(2))
       : null;
   const liveDefindexXlmApr = liveBlendXlmApr;
 
+  const liveDefindexUsdcApy =
+    liveBlendUsdcApr !== null
+      ? Number(((Math.pow(1 + liveBlendUsdcApr / 100 / 365, 365) - 1) * 100).toFixed(2))
+      : null;
+  const liveDefindexUsdcApr = liveBlendUsdcApr;
+
   const computeBlendedRate = (
-    usdcW: number,
-    xlmW: number,
-    defindexW: number,
+    weights: Record<VenueKey, number>,
     kind: "apy" | "apr"
   ): number | null => {
-    const rUsdc = kind === "apy" ? liveBlendUsdcApy : liveBlendUsdcApr;
-    const rXlm = kind === "apy" ? liveBlendXlmApy : liveBlendXlmApr;
-    const rDef = kind === "apy" ? liveDefindexXlmApy : liveDefindexXlmApr;
-    if (rUsdc === null || rXlm === null || rDef === null) return null;
-    const total = usdcW + xlmW + defindexW;
-    if (total <= 0) return 0;
-    return Number(((usdcW * rUsdc + xlmW * rXlm + defindexW * rDef) / total).toFixed(2));
+    const rates: Record<VenueKey, number | null> = {
+      blendUsdc: kind === "apy" ? liveBlendUsdcApy : liveBlendUsdcApr,
+      blendXlm: kind === "apy" ? liveBlendXlmApy : liveBlendXlmApr,
+      blendWeth: kind === "apy" ? liveBlendWethApy : liveBlendWethApr,
+      blendWbtc: kind === "apy" ? liveBlendWbtcApy : liveBlendWbtcApr,
+      defindexXlm: kind === "apy" ? liveDefindexXlmApy : liveDefindexXlmApr,
+      defindexUsdc: kind === "apy" ? liveDefindexUsdcApy : liveDefindexUsdcApr,
+    };
+    const entries = (Object.keys(weights) as VenueKey[]).filter((k) => weights[k] > 0);
+    if (entries.length === 0) return 0;
+    let weighted = 0;
+    let totalW = 0;
+    for (const k of entries) {
+      const r = rates[k];
+      if (r === null) return null;
+      weighted += weights[k] * r;
+      totalW += weights[k];
+    }
+    return totalW > 0 ? Number((weighted / totalW).toFixed(2)) : 0;
   };
 
-  const composerProjectedApy = computeBlendedRate(
-    blendUsdcPct,
-    blendXlmPct,
-    defindexXlmPct,
-    "apy"
-  );
-  const composerProjectedApr = computeBlendedRate(
-    blendUsdcPct,
-    blendXlmPct,
-    defindexXlmPct,
-    "apr"
-  );
-  const editProjectedApy = computeBlendedRate(
-    editBlendUsdcPct,
-    editBlendXlmPct,
-    editDefindexXlmPct,
-    "apy"
-  );
+  const builderWeights: Record<VenueKey, number> = {
+    blendUsdc: blendUsdcPct,
+    blendXlm: blendXlmPct,
+    blendWeth: blendWethPct,
+    blendWbtc: blendWbtcPct,
+    defindexXlm: defindexXlmPct,
+    defindexUsdc: defindexUsdcPct,
+  };
+  const editWeights: Record<VenueKey, number> = {
+    blendUsdc: editBlendUsdcPct,
+    blendXlm: editBlendXlmPct,
+    blendWeth: editBlendWethPct,
+    blendWbtc: editBlendWbtcPct,
+    defindexXlm: editDefindexXlmPct,
+    defindexUsdc: editDefindexUsdcPct,
+  };
+
+  const composerProjectedApy = computeBlendedRate(builderWeights, "apy");
+  const composerProjectedApr = computeBlendedRate(builderWeights, "apr");
+  const editProjectedApy = computeBlendedRate(editWeights, "apy");
 
   // Portfolio-wide weighted blended APY across funded vaults
   const portfolioBlendedApyPct = (() => {
@@ -362,21 +447,27 @@ export function TrussDashboard() {
       : null;
 
   // Toggle a venue with + / - in the Strategy Builder and auto-rebalance weights to 100%
-  function toggleBuilderVenue(key: "blendUsdc" | "blendXlm" | "defindexXlm") {
-    const next = {
+  function toggleBuilderVenue(key: VenueKey) {
+    const next: Record<VenueKey, boolean> = {
       blendUsdc: blendUsdcPct > 0,
       blendXlm: blendXlmPct > 0,
+      blendWeth: blendWethPct > 0,
+      blendWbtc: blendWbtcPct > 0,
       defindexXlm: defindexXlmPct > 0,
+      defindexUsdc: defindexUsdcPct > 0,
     };
     next[key] = !next[key];
-    const activeKeys = (Object.keys(next) as Array<keyof typeof next>).filter((k) => next[k]);
+    const activeKeys = (Object.keys(next) as VenueKey[]).filter((k) => next[k]);
     if (activeKeys.length === 0) return; // keep at least 1 active venue
     const base = Math.floor(100 / activeKeys.length);
     let rem = 100 - base * activeKeys.length;
-    const weights: Record<keyof typeof next, number> = {
+    const weights: Record<VenueKey, number> = {
       blendUsdc: 0,
       blendXlm: 0,
+      blendWeth: 0,
+      blendWbtc: 0,
       defindexXlm: 0,
+      defindexUsdc: 0,
     };
     for (const k of activeKeys) {
       weights[k] = base + (rem > 0 ? 1 : 0);
@@ -384,7 +475,10 @@ export function TrussDashboard() {
     }
     setBlendUsdcInput(String(weights.blendUsdc));
     setBlendXlmInput(String(weights.blendXlm));
+    setBlendWethInput(String(weights.blendWeth));
+    setBlendWbtcInput(String(weights.blendWbtc));
     setDefindexXlmInput(String(weights.defindexXlm));
+    setDefindexUsdcInput(String(weights.defindexUsdc));
   }
 
   // Borrow / Repay / Reserve Redeem state
@@ -517,19 +611,15 @@ export function TrussDashboard() {
   // Live Soroswap conversion preview inside the active Strategy Vault's Deposit panel
   useEffect(() => {
     if (activeTab !== "vaults" || !activeStrategyVault) {
-      setDepositSwapPreview(null);
+      setDepositSwapPreview([]);
       return;
     }
     const mode = vaultActionTab[activeStrategyVault.vaultId] ?? "deposit";
     if (mode !== "deposit") {
-      setDepositSwapPreview(null);
+      setDepositSwapPreview([]);
       return;
     }
-    const supportsUsdc = activeStrategyVault.positions.some(
-      (p) => p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
-    );
-    const inSym =
-      supportsUsdc && vaultAssetChoice[activeStrategyVault.vaultId] === "USDC" ? "USDC" : "XLM";
+    const inSym = vaultAssetChoice[activeStrategyVault.vaultId] === "USDC" ? "USDC" : "XLM";
     const inAssetId =
       inSym === "USDC"
         ? VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
@@ -538,46 +628,67 @@ export function TrussDashboard() {
       (p) => p.assetId !== inAssetId && p.weightPct > 0
     );
     if (otherLegs.length === 0) {
-      setDepositSwapPreview(null);
+      setDepositSwapPreview([]);
       return;
     }
     const amt = Number(
       depositVaultId === activeStrategyVault.vaultId ? depositAmountXlm : "50"
     );
     if (!Number.isFinite(amt) || amt <= 0) {
-      setDepositSwapPreview(null);
+      setDepositSwapPreview([]);
       return;
     }
-    const otherPct = otherLegs.reduce((s, p) => s + p.weightPct, 0);
-    const swapInNum = (amt * otherPct) / 100;
-    if (swapInNum <= 0) {
-      setDepositSwapPreview(null);
+
+    // Group non-matching slices by distinct target assetId
+    const byTarget = new Map<string, { sym: string; weightPct: number }>();
+    for (const leg of otherLegs) {
+      const prev = byTarget.get(leg.assetId);
+      byTarget.set(leg.assetId, {
+        sym: leg.asset,
+        weightPct: (prev?.weightPct ?? 0) + leg.weightPct,
+      });
+    }
+    const targets = Array.from(byTarget.entries())
+      .map(([assetId, info]) => ({
+        assetId,
+        sym: info.sym,
+        swapInNum: (amt * info.weightPct) / 100,
+      }))
+      .filter((t) => t.swapInNum > 0);
+
+    if (targets.length === 0) {
+      setDepositSwapPreview([]);
       return;
     }
-    const outAssetId = otherLegs[0].assetId;
-    const outSym = otherLegs[0].asset;
 
     const timer = setTimeout(async () => {
       setLoadingDepositPreview(true);
       try {
-        const rawIn = BigInt(Math.round(swapInNum * 1e7)).toString();
-        const res = await fetch(
-          `/api/swap-quote?tokenIn=${inAssetId}&tokenOut=${outAssetId}&amountIn=${rawIn}`,
-          { cache: "no-store" }
+        const rows = await Promise.all(
+          targets.map(async (t) => {
+            const rawIn = BigInt(Math.round(t.swapInNum * 1e7)).toString();
+            const res = await fetch(
+              `/api/swap-quote?tokenIn=${inAssetId}&tokenOut=${t.assetId}&amountIn=${rawIn}`,
+              { cache: "no-store" }
+            );
+            if (!res.ok) return null;
+            const q = (await res.json()) as SwapQuoteData;
+            const outDecimals = t.sym === "wBTC" ? 6 : t.sym === "wETH" ? 5 : 2;
+            return {
+              inAmt: t.swapInNum.toFixed(2),
+              inSym,
+              outAmt: (Number(q.expectedAmountOut) / 1e7).toFixed(outDecimals),
+              outSym: t.sym,
+            };
+          })
         );
-        if (res.ok) {
-          const q = (await res.json()) as SwapQuoteData;
-          setDepositSwapPreview({
-            inAmt: swapInNum.toFixed(2),
-            inSym,
-            outAmt: (Number(q.expectedAmountOut) / 1e7).toFixed(2),
-            outSym,
-          });
-        } else {
-          setDepositSwapPreview(null);
-        }
+        setDepositSwapPreview(
+          rows.filter(
+            (r): r is { inAmt: string; inSym: string; outAmt: string; outSym: string } => r !== null
+          )
+        );
       } catch {
-        setDepositSwapPreview(null);
+        setDepositSwapPreview([]);
       } finally {
         setLoadingDepositPreview(false);
       }
@@ -749,12 +860,36 @@ export function TrussDashboard() {
         targetBps: blendXlmPct * 100,
       });
     }
+    if (blendWethPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId,
+        targetBps: blendWethPct * 100,
+      });
+    }
+    if (blendWbtcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId,
+        targetBps: blendWbtcPct * 100,
+      });
+    }
     if (defindexXlmPct > 0) {
       allocations.push({
         adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
         venue: VERIFIED_TESTNET_PROTOCOLS.defindex.xlmVault,
         asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
         targetBps: defindexXlmPct * 100,
+      });
+    }
+    if (defindexUsdcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.defindex.usdcVault,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+        targetBps: defindexUsdcPct * 100,
       });
     }
 
@@ -861,7 +996,7 @@ export function TrussDashboard() {
             asset: assetContract,
             amount: amountStroops.toString(),
             minSharesOut: "1",
-            swapMinOuts: ["1"],
+            swapMinOuts: otherAssetPositions.map(() => "1"),
           },
           "Step 1 (Convert & Deposit): "
         );
@@ -1295,30 +1430,32 @@ export function TrussDashboard() {
     }
     let bUsdc = 0;
     let bXlm = 0;
+    let bWeth = 0;
+    let bWbtc = 0;
     let dXlm = 0;
+    let dUsdc = 0;
     for (const p of vault.positions) {
-      if (
-        p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter &&
-        p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
-      ) {
-        bUsdc += p.weightPct;
-      } else if (
-        p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter &&
-        p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId
-      ) {
-        bXlm += p.weightPct;
+      if (p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter) {
+        if (p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId) bUsdc += p.weightPct;
+        else if (p.assetId === VERIFIED_TESTNET_TOKENS.XLM.contractId) bXlm += p.weightPct;
+        else if (p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId) bWeth += p.weightPct;
+        else if (p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId) bWbtc += p.weightPct;
       } else if (p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter) {
-        dXlm += p.weightPct;
+        if (p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId) dUsdc += p.weightPct;
+        else dXlm += p.weightPct;
       }
     }
-    if (bUsdc + bXlm + dXlm === 0) {
+    if (bUsdc + bXlm + bWeth + bWbtc + dXlm + dUsdc === 0) {
       bUsdc = 50;
       bXlm = 30;
       dXlm = 20;
     }
     setEditBlendUsdcInput(String(bUsdc));
     setEditBlendXlmInput(String(bXlm));
+    setEditBlendWethInput(String(bWeth));
+    setEditBlendWbtcInput(String(bWbtc));
     setEditDefindexXlmInput(String(dXlm));
+    setEditDefindexUsdcInput(String(dUsdc));
     setEditingVaultId(vault.vaultId);
   }
 
@@ -1359,12 +1496,36 @@ export function TrussDashboard() {
         targetBps: editBlendXlmPct * 100,
       });
     }
+    if (editBlendWethPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId,
+        targetBps: editBlendWethPct * 100,
+      });
+    }
+    if (editBlendWbtcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.blend.testnetV2Pool,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId,
+        targetBps: editBlendWbtcPct * 100,
+      });
+    }
     if (editDefindexXlmPct > 0) {
       allocations.push({
         adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
         venue: VERIFIED_TESTNET_PROTOCOLS.defindex.xlmVault,
         asset: VERIFIED_TESTNET_TOKENS.XLM.contractId,
         targetBps: editDefindexXlmPct * 100,
+      });
+    }
+    if (editDefindexUsdcPct > 0) {
+      allocations.push({
+        adapter: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter,
+        venue: VERIFIED_TESTNET_PROTOCOLS.defindex.usdcVault,
+        asset: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+        targetBps: editDefindexUsdcPct * 100,
       });
     }
 
@@ -1899,7 +2060,13 @@ export function TrussDashboard() {
                             </tr>
                           ))}
                         {(marketData?.blendReserves ?? []).map((r) => {
-                          const canAdd = r.tokenKey === "BLEND_USDC" || r.tokenKey === "XLM";
+                          const venueKeyMap: Record<string, VenueKey> = {
+                            XLM: "blendXlm",
+                            BLEND_USDC: "blendUsdc",
+                            BLEND_WETH: "blendWeth",
+                            BLEND_WBTC: "blendWbtc",
+                          };
+                          const vKey = venueKeyMap[r.tokenKey];
                           return (
                             <tr key={r.tokenKey} className="hover:bg-[#FAFAFC]">
                               <td className="py-3.5 pr-3">
@@ -1928,14 +2095,12 @@ export function TrussDashboard() {
                                 />
                               </td>
                               <td className="py-3.5 pl-3 text-right">
-                                {canAdd && (
+                                {vKey && (
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (r.tokenKey === "BLEND_USDC" && blendUsdcPct === 0) {
-                                        toggleBuilderVenue("blendUsdc");
-                                      } else if (r.tokenKey === "XLM" && blendXlmPct === 0) {
-                                        toggleBuilderVenue("blendXlm");
+                                      if (builderWeights[vKey] === 0) {
+                                        toggleBuilderVenue(vKey);
                                       }
                                       setBuilderOpen(true);
                                       setActiveTab("vaults");
@@ -1951,41 +2116,78 @@ export function TrussDashboard() {
                           );
                         })}
                         {marketData && (
-                          <tr className="hover:bg-[#FAFAFC]">
-                            <td className="py-3.5 pr-3">
-                              <div className="flex items-center gap-2.5">
-                                <ProtocolLogo protocol="defindex" size={26} />
-                                <span className="font-bold text-[#090A0D]">DeFindex · XLM</span>
-                                <InfoTip
-                                  align="left"
-                                  text={`Auto-compounded Blend XLM lending via DeFindex (${formatRatePct(liveDefindexXlmApr)} base APR · instant withdrawals).`}
-                                />
-                              </div>
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
-                              {formatRatePct(liveDefindexXlmApy)}
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
-                              Auto
-                            </td>
-                            <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
-                              Active
-                            </td>
-                            <td className="py-3.5 pl-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (defindexXlmPct === 0) toggleBuilderVenue("defindexXlm");
-                                  setBuilderOpen(true);
-                                  setActiveTab("vaults");
-                                }}
-                                title="Add DeFindex XLM to strategy"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-black/[0.12] bg-white text-[#090A0D] hover:bg-[#090A0D] hover:text-white transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
+                          <>
+                            <tr className="hover:bg-[#FAFAFC]">
+                              <td className="py-3.5 pr-3">
+                                <div className="flex items-center gap-2.5">
+                                  <ProtocolLogo protocol="defindex" size={26} />
+                                  <span className="font-bold text-[#090A0D]">DeFindex · XLM</span>
+                                  <InfoTip
+                                    align="left"
+                                    text={`Auto-compounded Blend XLM lending via DeFindex (${formatRatePct(liveDefindexXlmApr)} base APR · instant withdrawals).`}
+                                  />
+                                </div>
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
+                                {formatRatePct(liveDefindexXlmApy)}
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
+                                Auto
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
+                                Active
+                              </td>
+                              <td className="py-3.5 pl-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (defindexXlmPct === 0) toggleBuilderVenue("defindexXlm");
+                                    setBuilderOpen(true);
+                                    setActiveTab("vaults");
+                                  }}
+                                  title="Add DeFindex XLM to strategy"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-black/[0.12] bg-white text-[#090A0D] hover:bg-[#090A0D] hover:text-white transition-colors"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                            <tr className="hover:bg-[#FAFAFC]">
+                              <td className="py-3.5 pr-3">
+                                <div className="flex items-center gap-2.5">
+                                  <ProtocolLogo protocol="defindex" size={26} />
+                                  <span className="font-bold text-[#090A0D]">DeFindex · USDC</span>
+                                  <InfoTip
+                                    align="left"
+                                    text={`Auto-compounded Blend USDC lending via DeFindex (${formatRatePct(liveDefindexUsdcApr)} base APR · instant withdrawals).`}
+                                  />
+                                </div>
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-bold text-[#090A0D] whitespace-nowrap">
+                                {formatRatePct(liveDefindexUsdcApy)}
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono text-[#525560] whitespace-nowrap">
+                                Auto
+                              </td>
+                              <td className="py-3.5 pl-4 text-right font-mono font-semibold text-[#525560] whitespace-nowrap">
+                                Active
+                              </td>
+                              <td className="py-3.5 pl-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (defindexUsdcPct === 0) toggleBuilderVenue("defindexUsdc");
+                                    setBuilderOpen(true);
+                                    setActiveTab("vaults");
+                                  }}
+                                  title="Add DeFindex USDC to strategy"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-black/[0.12] bg-white text-[#090A0D] hover:bg-[#090A0D] hover:text-white transition-colors"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          </>
                         )}
                       </tbody>
                     </table>
@@ -2236,11 +2438,9 @@ export function TrussDashboard() {
                       const v = activeStrategyVault;
                       if (!v) return null;
                       const mode = vaultActionTab[v.vaultId] ?? "deposit";
-                      const supportsUsdc = v.positions.some(
-                        (p) => p.assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
-                      );
+                      const supportsUsdc = true;
                       const selectedAsset =
-                        supportsUsdc && vaultAssetChoice[v.vaultId] === "USDC" ? "USDC" : "XLM";
+                        vaultAssetChoice[v.vaultId] === "USDC" ? "USDC" : "XLM";
                       const selectedAssetId =
                         selectedAsset === "USDC"
                           ? VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
@@ -2445,20 +2645,25 @@ export function TrussDashboard() {
 
                               {/* Live Auto-Conversion Preview inside Step 1 */}
                               {needsDepositConversion && (
-                                <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
-                                  <div className="flex items-center gap-2 text-[#525560]">
+                                <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-start justify-between gap-3 text-[12px]">
+                                  <div className="flex items-center gap-2 text-[#525560] shrink-0 pt-0.5">
                                     <ProtocolLogo protocol="soroswap" size={20} />
                                     <span>Auto-convert</span>
                                   </div>
                                   {loadingDepositPreview ? (
-                                    <div className="h-3.5 w-32 rounded bg-black/[0.08] animate-pulse" />
-                                  ) : depositSwapPreview ? (
-                                    <span className="font-mono font-semibold text-[#090A0D]">
-                                      {depositSwapPreview.inAmt} {depositSwapPreview.inSym} -&gt;{" "}
-                                      {depositSwapPreview.outAmt} {depositSwapPreview.outSym}
-                                    </span>
+                                    <div className="h-3.5 w-32 rounded bg-black/[0.08] animate-pulse mt-1" />
+                                  ) : depositSwapPreview.length > 0 ? (
+                                    <div className="flex flex-col items-end gap-0.5 font-mono font-semibold text-[#090A0D]">
+                                      {depositSwapPreview.map((row) => (
+                                        <span key={`${row.inSym}-${row.outSym}`}>
+                                          {row.inAmt} {row.inSym} -&gt; {row.outAmt} {row.outSym}
+                                        </span>
+                                      ))}
+                                    </div>
                                   ) : (
-                                    <span className="font-mono text-[#767A87]">Live quote ready</span>
+                                    <span className="font-mono text-[#767A87] pt-0.5">
+                                      Live quote ready
+                                    </span>
                                   )}
                                 </div>
                               )}
@@ -2728,7 +2933,7 @@ export function TrussDashboard() {
                                 </p>
                               )}
 
-                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                                 {[
                                   {
                                     label: "Blend USDC %",
@@ -2736,9 +2941,7 @@ export function TrussDashboard() {
                                     set: setEditBlendUsdcInput,
                                     fill: () =>
                                       setEditBlendUsdcInput(
-                                        String(
-                                          Math.max(0, 100 - editBlendXlmPct - editDefindexXlmPct)
-                                        )
+                                        String(Math.max(0, 100 - (editTotalPct - editBlendUsdcPct)))
                                       ),
                                   },
                                   {
@@ -2747,9 +2950,25 @@ export function TrussDashboard() {
                                     set: setEditBlendXlmInput,
                                     fill: () =>
                                       setEditBlendXlmInput(
-                                        String(
-                                          Math.max(0, 100 - editBlendUsdcPct - editDefindexXlmPct)
-                                        )
+                                        String(Math.max(0, 100 - (editTotalPct - editBlendXlmPct)))
+                                      ),
+                                  },
+                                  {
+                                    label: "Blend wETH %",
+                                    val: editBlendWethInput,
+                                    set: setEditBlendWethInput,
+                                    fill: () =>
+                                      setEditBlendWethInput(
+                                        String(Math.max(0, 100 - (editTotalPct - editBlendWethPct)))
+                                      ),
+                                  },
+                                  {
+                                    label: "Blend wBTC %",
+                                    val: editBlendWbtcInput,
+                                    set: setEditBlendWbtcInput,
+                                    fill: () =>
+                                      setEditBlendWbtcInput(
+                                        String(Math.max(0, 100 - (editTotalPct - editBlendWbtcPct)))
                                       ),
                                   },
                                   {
@@ -2758,7 +2977,20 @@ export function TrussDashboard() {
                                     set: setEditDefindexXlmInput,
                                     fill: () =>
                                       setEditDefindexXlmInput(
-                                        String(Math.max(0, 100 - editBlendUsdcPct - editBlendXlmPct))
+                                        String(
+                                          Math.max(0, 100 - (editTotalPct - editDefindexXlmPct))
+                                        )
+                                      ),
+                                  },
+                                  {
+                                    label: "DeFindex USDC %",
+                                    val: editDefindexUsdcInput,
+                                    set: setEditDefindexUsdcInput,
+                                    fill: () =>
+                                      setEditDefindexUsdcInput(
+                                        String(
+                                          Math.max(0, 100 - (editTotalPct - editDefindexUsdcPct))
+                                        )
                                       ),
                                   },
                                 ].map((f) => (
@@ -3538,7 +3770,7 @@ export function TrussDashboard() {
           <form
             onSubmit={handleCreateVault}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[490px] rounded-[24px] bg-white border border-black/[0.08] shadow-[0_32px_70px_-20px_rgba(9,10,13,0.45)] p-6 sm:p-7 space-y-5 my-auto"
+            className="w-full max-w-[510px] max-h-[90vh] overflow-y-auto rounded-[24px] bg-white border border-black/[0.08] shadow-[0_32px_70px_-20px_rgba(9,10,13,0.45)] p-6 sm:p-7 space-y-5 my-auto"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -3592,7 +3824,10 @@ export function TrussDashboard() {
                       setVaultSymbol(preset.symbol);
                       setBlendUsdcInput(String(preset.blendUsdc));
                       setBlendXlmInput(String(preset.blendXlm));
+                      setBlendWethInput(String(preset.blendWeth));
+                      setBlendWbtcInput(String(preset.blendWbtc));
                       setDefindexXlmInput(String(preset.defindexXlm));
+                      setDefindexUsdcInput(String(preset.defindexUsdc));
                     }}
                     className={`truss-underline py-0.5 font-semibold ${
                       vaultSymbol === preset.symbol
@@ -3632,28 +3867,22 @@ export function TrussDashboard() {
             {/* Visual Monochrome Allocation Bar */}
             <div className="space-y-2">
               <div className="h-2 w-full rounded-md bg-[#E8EBF2] overflow-hidden flex">
-                <div
-                  style={{ width: `${Math.min(100, blendUsdcPct)}%` }}
-                  className="bg-[#090A0D] transition-all"
-                />
-                <div
-                  style={{
-                    width: `${Math.min(100 - Math.min(100, blendUsdcPct), blendXlmPct)}%`,
-                  }}
-                  className="bg-[#525560] transition-all"
-                />
-                <div
-                  style={{
-                    width: `${Math.max(
-                      0,
-                      Math.min(
-                        100 - Math.min(100, blendUsdcPct + blendXlmPct),
-                        defindexXlmPct
-                      )
-                    )}%`,
-                  }}
-                  className="bg-[#A0A4B0] transition-all"
-                />
+                {(
+                  [
+                    { pct: blendUsdcPct, cls: "bg-[#090A0D]" },
+                    { pct: blendXlmPct, cls: "bg-[#2C2F38]" },
+                    { pct: blendWethPct, cls: "bg-[#525560]" },
+                    { pct: blendWbtcPct, cls: "bg-[#767A87]" },
+                    { pct: defindexXlmPct, cls: "bg-[#9CA1B0]" },
+                    { pct: defindexUsdcPct, cls: "bg-[#C2C6D2]" },
+                  ] as const
+                ).map((seg, i) => (
+                  <div
+                    key={i}
+                    style={{ width: `${Math.max(0, Math.min(100, seg.pct))}%` }}
+                    className={`${seg.cls} transition-all`}
+                  />
+                ))}
               </div>
               <div className="flex items-center justify-between text-[11.5px] font-mono">
                 <span className="text-[#767A87]">Allocation</span>
@@ -3669,11 +3898,11 @@ export function TrussDashboard() {
               </div>
             </div>
 
-            {/* Interactive + / - Yield Venue Picker & Weight Inputs */}
-            <div className="space-y-2.5">
+            {/* Interactive + / - Yield Venue Picker & Weight Inputs (All 6 Live Venues) */}
+            <div className="space-y-2">
               {[
                 {
-                  key: "blendUsdc" as const,
+                  key: "blendUsdc" as VenueKey,
                   label: "Blend · USDC",
                   protocolKey: "blend" as ProtocolKey,
                   apy: liveBlendUsdcApy,
@@ -3685,13 +3914,11 @@ export function TrussDashboard() {
                       : "Borrower interest paid on Blend V2 USDC lending pool.",
                   value: blendUsdcInput,
                   onChange: (v: string) => setBlendUsdcInput(v),
-                  onFillRemaining: () => {
-                    const rem = Math.max(0, 100 - blendXlmPct - defindexXlmPct);
-                    setBlendUsdcInput(String(rem));
-                  },
+                  onFillRemaining: () =>
+                    setBlendUsdcInput(String(Math.max(0, 100 - (totalAllocationPct - blendUsdcPct)))),
                 },
                 {
-                  key: "blendXlm" as const,
+                  key: "blendXlm" as VenueKey,
                   label: "Blend · XLM",
                   protocolKey: "blend" as ProtocolKey,
                   apy: liveBlendXlmApy,
@@ -3703,13 +3930,47 @@ export function TrussDashboard() {
                       : "Borrower interest paid on Blend V2 XLM lending pool.",
                   value: blendXlmInput,
                   onChange: (v: string) => setBlendXlmInput(v),
-                  onFillRemaining: () => {
-                    const rem = Math.max(0, 100 - blendUsdcPct - defindexXlmPct);
-                    setBlendXlmInput(String(rem));
-                  },
+                  onFillRemaining: () =>
+                    setBlendXlmInput(String(Math.max(0, 100 - (totalAllocationPct - blendXlmPct)))),
                 },
                 {
-                  key: "defindexXlm" as const,
+                  key: "blendWeth" as VenueKey,
+                  label: "Blend · wETH",
+                  protocolKey: "blend" as ProtocolKey,
+                  apy: liveBlendWethApy,
+                  tvl: formatCompactUsd(liveBlendWethReserve?.tvlUsd),
+                  active: blendWethPct > 0,
+                  tip:
+                    liveBlendWethUtil !== null
+                      ? `Borrower interest on Blend V2 wETH pool (${liveBlendWethUtil}% utilized, ${formatRatePct(liveBlendWethApr)} base APR). Auto-routed via Soroswap.`
+                      : "Borrower interest paid on Blend V2 wETH lending pool.",
+                  value: blendWethInput,
+                  onChange: (v: string) => setBlendWethInput(v),
+                  onFillRemaining: () =>
+                    setBlendWethInput(
+                      String(Math.max(0, 100 - (totalAllocationPct - blendWethPct)))
+                    ),
+                },
+                {
+                  key: "blendWbtc" as VenueKey,
+                  label: "Blend · wBTC",
+                  protocolKey: "blend" as ProtocolKey,
+                  apy: liveBlendWbtcApy,
+                  tvl: formatCompactUsd(liveBlendWbtcReserve?.tvlUsd),
+                  active: blendWbtcPct > 0,
+                  tip:
+                    liveBlendWbtcUtil !== null
+                      ? `Borrower interest on Blend V2 wBTC pool (${liveBlendWbtcUtil}% utilized, ${formatRatePct(liveBlendWbtcApr)} base APR). Auto-routed via Soroswap.`
+                      : "Borrower interest paid on Blend V2 wBTC lending pool.",
+                  value: blendWbtcInput,
+                  onChange: (v: string) => setBlendWbtcInput(v),
+                  onFillRemaining: () =>
+                    setBlendWbtcInput(
+                      String(Math.max(0, 100 - (totalAllocationPct - blendWbtcPct)))
+                    ),
+                },
+                {
+                  key: "defindexXlm" as VenueKey,
                   label: "DeFindex · XLM",
                   protocolKey: "defindex" as ProtocolKey,
                   apy: liveDefindexXlmApy,
@@ -3718,10 +3979,25 @@ export function TrussDashboard() {
                   tip: `Auto-compounded Blend XLM lending via DeFindex Vault (${formatRatePct(liveDefindexXlmApr)} base APR).`,
                   value: defindexXlmInput,
                   onChange: (v: string) => setDefindexXlmInput(v),
-                  onFillRemaining: () => {
-                    const rem = Math.max(0, 100 - blendUsdcPct - blendXlmPct);
-                    setDefindexXlmInput(String(rem));
-                  },
+                  onFillRemaining: () =>
+                    setDefindexXlmInput(
+                      String(Math.max(0, 100 - (totalAllocationPct - defindexXlmPct)))
+                    ),
+                },
+                {
+                  key: "defindexUsdc" as VenueKey,
+                  label: "DeFindex · USDC",
+                  protocolKey: "defindex" as ProtocolKey,
+                  apy: liveDefindexUsdcApy,
+                  tvl: "Auto",
+                  active: defindexUsdcPct > 0,
+                  tip: `Auto-compounded Blend USDC lending via DeFindex Vault (${formatRatePct(liveDefindexUsdcApr)} base APR).`,
+                  value: defindexUsdcInput,
+                  onChange: (v: string) => setDefindexUsdcInput(v),
+                  onFillRemaining: () =>
+                    setDefindexUsdcInput(
+                      String(Math.max(0, 100 - (totalAllocationPct - defindexUsdcPct)))
+                    ),
                 },
               ].map((row) => (
                 <div

@@ -45,8 +45,19 @@ Full deployment metadata and verified transaction links are recorded in [docs/de
 | `soroswap_adapter` | `CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH` |
 | `multi_venue_vault` (`tMULTI`) | `CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL` |
 | `cdp_collateral_vault` (`tCDP`) | `CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU` |
-| Soroswap `TRSS / BLEND_USDC` Pool | `CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY` |
-| Soroswap `TRSS / XLM` Pool | `CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV` |
+
+### Testnet Liquidity & Pool Provenance
+
+TRUSS integrates with live third-party Stellar Testnet protocols and distinguishes clearly between official ecosystem pools and pools initialized by the TRUSS deployer for Testnet routing:
+
+- **Official third-party Testnet pools (operated by their respective protocols):**
+  - **Blend v2 (`TestnetV2`):** `XLM`, `BLEND_USDC`, `wETH`, and `wBTC` lending reserves (`CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`)
+  - **DeFindex Testnet:** `XLM` auto-compounding vault (`CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6`) and `USDC` auto-compounding vault (`CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN`)
+  - **Soroswap Testnet:** `XLM / BLEND_USDC` (`CBR76WMT6J733CCVBP23M2EL5QGP5HXLPEFNFZGZ7IB6QHOJAHP7YM3V`)
+  - **Reflector SEP-40 Oracle:** CEX/DEX USD price feeds (`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`)
+- **Deployer-initialized Soroswap Testnet pools (permissionless pairs created on the official Soroswap Factory & Router):**
+  - `TRSS / BLEND_USDC` (`CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY`) and `TRSS / XLM` (`CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV`): seeded with overcollateralized `TRSS` minted via `trss_cdp` to provide live secondary-market peg discovery (`scripts/testnet/seed-liquidity.mjs`).
+  - `XLM / BLEND_WETH` (`CA7R2MS7SALRP5DFZYOEPIW2EHLEZRDEGDXQUGC2EPSAYE6MEL6QRKYW`), `XLM / BLEND_WBTC` (`CDLZ2V2GVYFLIUYUV5ZDIF2VJCVIEDVEB3KSKCCMAXQYRSLTYLTFMJR3`), `BLEND_USDC / BLEND_WETH` (`CB2SNJSOHHUXU74XOCQIHU7QLGI2ZAAFXE2VPG6CI3B52B6PE7EMMOMG`), and `BLEND_USDC / BLEND_WBTC` (`CDSCYRX33KJAJKJ6IJN5CKAO5C2XMPL2ZBYGEWDZHUTVJD4JY3KFOOUI`): Soroswap Testnet did not yet have active pairs for Blend TestnetV2's `wETH` and `wBTC` SAC tokens, so these four pools were initialized using official Blend Testnet faucet assets priced strictly at live Reflector SEP-40 oracle spot rates (`scripts/testnet/seed-wrapped-pairs.mjs`). This enables single-asset `XLM` or `USDC` vault deposits to auto-route across all six live Testnet yield markets. On Stellar Mainnet, TRUSS routes through existing ecosystem DEX liquidity without protocol-side pool seeding.
 
 ---
 

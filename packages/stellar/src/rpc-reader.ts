@@ -81,6 +81,8 @@ export interface LiveDeployedVaultSnapshot {
   strategyCount: number;
   idleXlm: string;
   idleBlendUsdc: string;
+  idleBlendWeth?: string;
+  idleBlendWbtc?: string;
   positions: LiveVaultPositionBreakdown[];
 }
 
@@ -325,6 +327,22 @@ export async function fetchLiveSoroswapPairs(
       label: "USDC (Blend) / USDC (Circle)",
       id: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.circleBlendUsdc,
     },
+    {
+      label: "XLM / wETH (Blend Testnet)",
+      id: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWeth,
+    },
+    {
+      label: "XLM / wBTC (Blend Testnet)",
+      id: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWbtc,
+    },
+    {
+      label: "USDC / wETH (Blend Testnet)",
+      id: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWeth,
+    },
+    {
+      label: "USDC / wBTC (Blend Testnet)",
+      id: VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWbtc,
+    },
   ];
 
   return Promise.all(
@@ -367,6 +385,8 @@ export async function fetchLiveDeployedVaultSnapshot(
     rawPositions,
     idleXlmRaw,
     idleUsdcRaw,
+    idleWethRaw,
+    idleWbtcRaw,
   ] = await Promise.all([
     simulateRead<string>(server, vaultId, "name"),
     simulateRead<string>(server, vaultId, "symbol"),
@@ -389,6 +409,12 @@ export async function fetchLiveDeployedVaultSnapshot(
       new Address(vaultId).toScVal(),
     ]).catch(() => 0n),
     simulateRead<bigint>(server, VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId, "balance", [
+      new Address(vaultId).toScVal(),
+    ]).catch(() => 0n),
+    simulateRead<bigint>(server, VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId, "balance", [
+      new Address(vaultId).toScVal(),
+    ]).catch(() => 0n),
+    simulateRead<bigint>(server, VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId, "balance", [
       new Address(vaultId).toScVal(),
     ]).catch(() => 0n),
   ]);
@@ -434,6 +460,8 @@ export async function fetchLiveDeployedVaultSnapshot(
     strategyCount: Number(strategyCount),
     idleXlm: BigInt(idleXlmRaw).toString(),
     idleBlendUsdc: BigInt(idleUsdcRaw).toString(),
+    idleBlendWeth: BigInt(idleWethRaw).toString(),
+    idleBlendWbtc: BigInt(idleWbtcRaw).toString(),
     positions,
   };
 }

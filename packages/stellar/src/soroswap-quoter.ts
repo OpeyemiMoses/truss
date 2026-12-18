@@ -131,6 +131,10 @@ export async function quoteLiveSoroswapSwap(params: {
     VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendUsdc,
     VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmCircleUsdc,
     VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.circleBlendUsdc,
+    VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWeth,
+    VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.xlmBlendWbtc,
+    VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWeth,
+    VERIFIED_TESTNET_PROTOCOLS.soroswap.pairs.usdcBlendWbtc,
     DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapTrssUsdcPair,
     DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapTrssXlmPair,
   ];

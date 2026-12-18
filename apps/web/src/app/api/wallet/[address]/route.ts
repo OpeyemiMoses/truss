@@ -172,7 +172,9 @@ export async function GET(
         ? withRetry(() => fetchWalletPortfolio(address, cfg.rpcUrl), 3).catch(() => null)
         : Promise.resolve(null),
       withRetry(() => fetchLiveBlendReserves(cfg.rpcUrl), 2).catch(() => []),
-      withRetry(() => fetchLiveReflectorPrices(cfg.rpcUrl, ["XLM", "USDC"]), 2).catch(() => []),
+      withRetry(() => fetchLiveReflectorPrices(cfg.rpcUrl, ["XLM", "USDC", "ETH", "BTC"]), 2).catch(
+        () => []
+      ),
     ]);
     portfolio = portfolioRes;
 
@@ -180,6 +182,15 @@ export async function GET(
     const xlmReserve = reserveByAsset.get(VERIFIED_TESTNET_TOKENS.XLM.contractId);
     const xlmPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "XLM")?.priceUsd ?? "0.12");
     const usdcPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "USDC")?.priceUsd ?? "1.00");
+    const ethPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "ETH")?.priceUsd ?? "1425.00");
+    const btcPriceUsd = Number(oracleQuotes.find((q) => q.symbol === "BTC")?.priceUsd ?? "44300.00");
+
+    const priceForAssetId = (assetId: string): number => {
+      if (assetId === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId) return usdcPriceUsd;
+      if (assetId === VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId) return ethPriceUsd;
+      if (assetId === VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId) return btcPriceUsd;
+      return xlmPriceUsd;
+    };
 
     const xlm = portfolio ? stroopsToFixed(portfolio.balances.xlm) : fallbackXlm;
     const usdcRaw = portfolio
@@ -195,7 +206,13 @@ export async function GET(
 
       const idleXlmNum = Number(item.vault.idleXlm ?? "0") / 1e7;
       const idleUsdcNum = Number(item.vault.idleBlendUsdc ?? "0") / 1e7;
-      const idleUsdNum = idleXlmNum * xlmPriceUsd + idleUsdcNum * usdcPriceUsd;
+      const idleWethNum = Number(item.vault.idleBlendWeth ?? "0") / 1e7;
+      const idleWbtcNum = Number(item.vault.idleBlendWbtc ?? "0") / 1e7;
+      const idleUsdNum =
+        idleXlmNum * xlmPriceUsd +
+        idleUsdcNum * usdcPriceUsd +
+        idleWethNum * ethPriceUsd +
+        idleWbtcNum * btcPriceUsd;
 
       const rawLegs = item.vault.positions.map((p, index) => {
         const isDefindex = p.adapter === DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter;
@@ -219,18 +236,25 @@ export async function GET(
 
         const shortProtocol = isDefindex ? "DeFindex" : "Blend";
         const isUsdc = p.asset === VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId;
+        const isWeth = p.asset === VERIFIED_TESTNET_TOKENS.BLEND_WETH.contractId;
+        const isWbtc = p.asset === VERIFIED_TESTNET_TOKENS.BLEND_WBTC.contractId;
         const shortAsset = isUsdc
           ? "USDC"
-          : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
-            ? "XLM"
-            : p.assetLabel.split(" ")[0] || p.assetLabel;
+          : isWeth
+            ? "wETH"
+            : isWbtc
+              ? "wBTC"
+              : p.asset === VERIFIED_TESTNET_TOKENS.XLM.contractId
+                ? "XLM"
+                : p.assetLabel.split(" ")[0] || p.assetLabel;
 
         const yieldSource = isDefindex
-          ? "Auto-compounded Blend XLM lending via DeFindex."
+          ? `Auto-compounded Blend ${shortAsset} lending via DeFindex.`
           : `Borrower interest paid on Blend V2 ${shortAsset} lending pool.`;
 
         const deployedNum = Number(p.deployedAmount) / 1e7;
-        const deployedUsd = deployedNum * (isUsdc ? usdcPriceUsd : xlmPriceUsd);
+        const deployedUsd = deployedNum * priceForAssetId(p.asset);
+        const displayDecimals = isWbtc ? 6 : isWeth ? 5 : 2;
 
         return {
           index,
@@ -245,7 +269,7 @@ export async function GET(
           aprPct,
           utilizationPct,
           weightPct: Math.round(p.targetBps / 100),
-          deployed: stroopsToFixed(p.deployedAmount, 2),
+          deployed: stroopsToFixed(p.deployedAmount, displayDecimals),
           deployedRaw: p.deployedAmount,
           deployedUsd,
         };
@@ -338,7 +362,7 @@ export async function GET(
       funded,
       partial: funded && portfolio === null,
       balances: { xlm, usdc, trss },
-      prices: { xlmUsd: xlmPriceUsd, usdcUsd: usdcPriceUsd },
+      prices: { xlmUsd: xlmPriceUsd, usdcUsd: usdcPriceUsd, ethUsd: ethPriceUsd, btcUsd: btcPriceUsd },
       riskParams: {
         borrowRatePct: 4.0,
         haircutPct: 5,

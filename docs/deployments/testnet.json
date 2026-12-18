@@ -19,7 +19,11 @@
     "liquidation_demo_vault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L",
     "liquidity_backing_vault": "CCCJ455B5RTIC2VN5BFRPFD7ERQFXK6OHOPCA24GDANKFSCGHMDSEX45",
     "soroswap_trss_blend_usdc_pair": "CDLYOWY2FYZY7622TVCO5B3YCMXVMEKQEPXLGN4BMA3TMRT6IKI37URY",
-    "soroswap_trss_xlm_pair": "CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV"
+    "soroswap_trss_xlm_pair": "CBSQ6JFGKSWX4WFO2C5UQMUWUIAQOAGCEVNHEHUA5OOCMXID72N2Y2BV",
+    "soroswap_xlm_blend_weth_pair": "CA7R2MS7SALRP5DFZYOEPIW2EHLEZRDEGDXQUGC2EPSAYE6MEL6QRKYW",
+    "soroswap_xlm_blend_wbtc_pair": "CDLZ2V2GVYFLIUYUV5ZDIF2VJCVIEDVEB3KSKCCMAXQYRSLTYLTFMJR3",
+    "soroswap_usdc_blend_weth_pair": "CB2SNJSOHHUXU74XOCQIHU7QLGI2ZAAFXE2VPG6CI3B52B6PE7EMMOMG",
+    "soroswap_usdc_blend_wbtc_pair": "CDSCYRX33KJAJKJ6IJN5CKAO5C2XMPL2ZBYGEWDZHUTVJD4JY3KFOOUI"
   },
   "explorerLinks": {
     "truss_core": "https://stellar.expert/explorer/testnet/contract/CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7",
@@ -50,7 +54,15 @@
     "addXlmLpTx": "https://stellar.expert/explorer/testnet/tx/1d8546b0ff70304b9548de13a86fb0173453d5990eb40b7633a4b2e22f841494",
     "fundUsdcReserveTx": "https://stellar.expert/explorer/testnet/tx/437291d0295ea428b888b0220fb0832b20614dba7c8e64bca4f420ec0b9efaec",
     "sellTrssTx": "https://stellar.expert/explorer/testnet/tx/a7081b6d6436ba8a9cd40c0de96d5dbc185a904bf01f0edab17967817b7ac3be",
-    "buyTrssTx": "https://stellar.expert/explorer/testnet/tx/183278dcee02a7b2e6376223a49ef5554d797755a5ef1f9a81cc8e488d8e86cb"
+    "buyTrssTx": "https://stellar.expert/explorer/testnet/tx/183278dcee02a7b2e6376223a49ef5554d797755a5ef1f9a81cc8e488d8e86cb",
+    "soroswap_xlm_blend_weth_pair": "https://stellar.expert/explorer/testnet/contract/CA7R2MS7SALRP5DFZYOEPIW2EHLEZRDEGDXQUGC2EPSAYE6MEL6QRKYW",
+    "soroswap_xlm_blend_wbtc_pair": "https://stellar.expert/explorer/testnet/contract/CDLZ2V2GVYFLIUYUV5ZDIF2VJCVIEDVEB3KSKCCMAXQYRSLTYLTFMJR3",
+    "soroswap_usdc_blend_weth_pair": "https://stellar.expert/explorer/testnet/contract/CB2SNJSOHHUXU74XOCQIHU7QLGI2ZAAFXE2VPG6CI3B52B6PE7EMMOMG",
+    "soroswap_usdc_blend_wbtc_pair": "https://stellar.expert/explorer/testnet/contract/CDSCYRX33KJAJKJ6IJN5CKAO5C2XMPL2ZBYGEWDZHUTVJD4JY3KFOOUI",
+    "seedXlmWethTx": "https://stellar.expert/explorer/testnet/tx/ea39e2634d3b7401f08180316275160d6f445a9ce220baf0bdaf7c41860cbe71",
+    "seedXlmWbtcTx": "https://stellar.expert/explorer/testnet/tx/8bbc1bc4e1200048b474dada8d67a2d50e19146893293eddd277807dbe9cb138",
+    "seedUsdcWethTx": "https://stellar.expert/explorer/testnet/tx/0369a64c17ba442d99dfbb7b320e9873d4023ce7ce09ae0b1e9d1627bfe3a9bb",
+    "seedUsdcWbtcTx": "https://stellar.expert/explorer/testnet/tx/b9686dced918eadbceb004a08d8e6f0ca1bc676053620c1ce4a5e892658bc2fd"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
@@ -63,7 +75,7 @@
     "redeemedXlmStroops": "499999995",
     "postRedeemNavUsd1e14": "607036941178319"
   },
-  "updatedAt": "2026-12-17T23:54:00.964Z",
+  "updatedAt": "2026-12-18T10:36:16.565Z",
   "adapterVerification": {
     "multiVaultId": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
     "depositedXlmStroops": "1000000000",
@@ -153,5 +165,41 @@
     "fundedStabilityReserveBlendUsdc": "200000000",
     "liveSell1TrssReceivedUsdc": "9587644",
     "liveBuy10XlmReceivedTrss": "11410453"
+  },
+  "wrappedPairBootstrap": {
+    "seededAt": "2026-12-18T10:36:16.579Z",
+    "note": "Deployer-seeded Soroswap Testnet pairs for Blend TestnetV2 wETH and wBTC priced at live Reflector oracle rates so multi-venue vaults can route into all Blend reserves on Testnet.",
+    "pairs": {
+      "xlmBlendWeth": {
+        "pairId": "CA7R2MS7SALRP5DFZYOEPIW2EHLEZRDEGDXQUGC2EPSAYE6MEL6QRKYW",
+        "txHash": "ea39e2634d3b7401f08180316275160d6f445a9ce220baf0bdaf7c41860cbe71",
+        "amountA": "30778061879",
+        "amountB": "2500000"
+      },
+      "xlmBlendWbtc": {
+        "pairId": "CDLZ2V2GVYFLIUYUV5ZDIF2VJCVIEDVEB3KSKCCMAXQYRSLTYLTFMJR3",
+        "txHash": "8bbc1bc4e1200048b474dada8d67a2d50e19146893293eddd277807dbe9cb138",
+        "amountA": "30600561454",
+        "amountB": "80000"
+      },
+      "usdcBlendWeth": {
+        "pairId": "CB2SNJSOHHUXU74XOCQIHU7QLGI2ZAAFXE2VPG6CI3B52B6PE7EMMOMG",
+        "txHash": "0369a64c17ba442d99dfbb7b320e9873d4023ce7ce09ae0b1e9d1627bfe3a9bb",
+        "amountA": "3561070590",
+        "amountB": "2500000"
+      },
+      "usdcBlendWbtc": {
+        "pairId": "CDSCYRX33KJAJKJ6IJN5CKAO5C2XMPL2ZBYGEWDZHUTVJD4JY3KFOOUI",
+        "txHash": "b9686dced918eadbceb004a08d8e6f0ca1bc676053620c1ce4a5e892658bc2fd",
+        "amountA": "6195933641",
+        "amountB": "140000"
+      }
+    },
+    "verificationSwaps": {
+      "swap10XlmToWethTx": "2d2643f5933b6025d1ce1d0c706216936f0b001a5f5c5b076ec6939f9453106c",
+      "wethOut": "8072",
+      "swap10XlmToWbtcTx": "98b1ad7f6db843f99de6fdf76d96a1ae7127a95f101d20861b43f277517f7c69",
+      "wbtcOut": "259"
+    }
   }
 }
