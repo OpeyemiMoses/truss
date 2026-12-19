@@ -7,8 +7,9 @@ Instructions for automated reviewers, coding agents, and hackathon judges evalua
 TRUSS is a Stellar Soroban yield strategy vault factory and overcollateralized liquidity protocol (`TRSS`) deployed live on **Stellar Testnet** (`Test SDF Network ; September 2015`, Protocol 30).
 
 - **Landing Page:** `/` (`apps/web/src/components/landing/TrussLandingPage.tsx`)
-- **Application Dashboard:** `/app` (`apps/web/src/components/TrussDashboard.tsx`)
-- **Smart Contracts:** 8 Soroban Rust contracts in `contracts/` (`soroban-sdk = "28.0.0"`)
+- **Application Dashboard:** `/app` (`apps/web/src/components/TrussDashboard.tsx` + modular tab views in `apps/web/src/components/dashboard/`)
+- **Docs & Legal Portal:** `/docs`, `/guide`, `/privacy`, `/policy`, `/disclaimer`, `/llms.txt`
+- **Smart Contracts:** 8 Soroban Rust contracts in `contracts/` (`soroban-sdk = "28.0.0"`, Protocol 30)
 - **Shared Stellar SDK Layer:** `packages/stellar/` (Testnet fail-closed guards, live RPC readers, Soroswap 1-hop/2-hop quoter, rebalance drift planner, and pre-simulated XDR builders)
 - **Backend Indexer & Monitor:** `services/backend/` (Fastify REST API, Soroban RPC event indexer, Reflector/TRSS peg monitor, and live snapshot worker)
 
@@ -59,7 +60,7 @@ pnpm check:all
 # Verify live Stellar Testnet external dependencies (Blend v2, DeFindex, Soroswap, Reflector)
 pnpm verify:testnet-deps
 
-# Check live TTL health of all 11 deployed Stellar Testnet contracts
+# Check live TTL health of all 15 deployed Stellar Testnet contracts and WASM entries
 pnpm verify:ttls
 ```
 
@@ -84,9 +85,10 @@ Full manifest with verified transaction hashes is stored in `docs/deployments/te
 1. Switch the Freighter browser extension to **Testnet**.
 2. Visit `http://localhost:3000/app` and click **Connect Wallet**.
 3. If your Testnet wallet has `0 XLM`, click **Fund Testnet XLM** in the account summary banner.
-4. Go to **Vaults**, choose a preset or enter custom allocation percentages totaling `100%`, and click **Create Strategy Vault**.
-5. Deposit XLM, click **Allocate Idle** to route capital into live Blend and DeFindex contracts, click **Manage Strategy** to edit weights on-chain, or head to **Borrow** to lock vault shares and borrow `TRSS`.
-6. Go to **Swap** to quote live Soroswap routes and execute direct swaps from Freighter.
+4. Go to **Vaults**, click **+ New Strategy**, choose a preset, click **Auto-Optimize** (`Conservative`, `Balanced`, or `Max Yield`), or set custom percentages totaling `100%` across any of the 6 live venues (`Blend XLM/USDC/wETH/wBTC`, `DeFindex XLM/USDC`), and click **Create Strategy Vault**.
+5. Expand your strategy row, enter an `XLM` or `USDC` deposit amount, run **1. Convert & Deposit** and **2. Deploy to Venues**, or test **Rebalance**, **Manage**, and **Share**.
+6. Go to **Borrow** to inspect live Reflector oracle guards, lock strategy shares to mint `TRSS`, inspect positions in **Liquidations**, or **Repay & Unlock**.
+7. Go to **Swap** to quote live 1-hop and 2-hop Soroswap routes and execute direct swaps from Freighter.
 
 ## Repository Conventions
 

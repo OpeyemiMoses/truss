@@ -1,0 +1,45 @@
+# TRUSS Protocol (Stellar Testnet)
+> Personal multi-venue yield strategy vaults and overcollateralized TRUSS Dollar (TRSS) liquidity built natively on Stellar Soroban (Protocol 30).
+
+## Quick Links
+- Repository: https://github.com/OpeyemiMoses/truss
+- Interactive App: /app
+- Documentation Hub: /docs
+- User Guide: /guide
+- Privacy Policy: /privacy
+- Protocol Policy: /policy
+- Risk Disclaimer: /disclaimer
+- Deployment Manifest: docs/deployments/testnet.json
+- Threat Model: docs/security/THREAT_MODEL.md
+- Testnet Integrations: docs/integrations/TESTNET_INTEGRATIONS.md
+
+## Core Architecture (8 Soroban Rust Contracts on Stellar Testnet)
+- truss_core: CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7
+- truss_factory: CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S
+- trss_token: CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL
+- trss_cdp: CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347
+- blend_adapter: CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4
+- defindex_adapter: CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54
+- soroswap_adapter: CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH
+- multi_venue_strategy_vault (tMULTI): CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL
+- cdp_collateral_vault (tCDP): CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU
+
+## Live External Stellar Testnet Protocols
+- Blend TestnetV2 Pool (XLM, USDC, wETH, wBTC): CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF
+- DeFindex XLM Vault: CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6
+- DeFindex USDC Vault: CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN
+- Soroswap Factory: CDP3HMUH6SMS3S7NPGNDJLULCOXXEPSHY4JKUKMBNQMATHDHWXRRJTBY
+- Soroswap Router: CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD
+- Reflector SEP-40 CEX/DEX USD Oracle: CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
+
+## Web API Routes
+- GET /api/live-testnet: Live Reflector prices, Blend V2 reserves/APYs, Soroswap pools, and TRSS protocol metrics.
+- GET /api/wallet/[address]: Connected wallet balances, deployed strategy vaults, live drift, yields, and Horizon activity.
+- GET /api/swap-quote?tokenIn=&tokenOut=&amountIn=: Optimal 1-hop or 2-hop Soroswap quote with slippage bounds.
+- GET /api/cdp-inspect?owner=&vault=: Live on-chain trss_cdp.position_health inspection for any owner/vault pair.
+- POST /api/tx/build: Pre-simulates unsigned Stellar Testnet Soroban transactions for Freighter signing.
+- POST /api/tx/submit: Broadcasts signed Stellar Testnet XDR and polls Soroban RPC until finality.
+
+## Testnet Pool Provenance Disclosure
+- Official third-party Testnet pools: Blend TestnetV2 (XLM, USDC, wETH, wBTC), DeFindex (XLM, USDC), Soroswap (XLM/BLEND_USDC), Reflector SEP-40.
+- Deployer-initialized Soroswap Testnet pools (priced at live Reflector spot rates): TRSS/USDC, TRSS/XLM, XLM/wETH, XLM/wBTC, USDC/wETH, USDC/wBTC. Mainnet routes directly through existing ecosystem DEX pools.
