@@ -8,6 +8,21 @@ TRUSS is a Stellar-native personal yield strategy and collateral-backed liquidit
 
 ---
 
+## Who TRUSS Is For
+
+- **Stellar DeFi holders:** Compose a diversified yield portfolio across Blend v2 (`XLM`, `USDC`, `wETH`, `wBTC`) and DeFindex (`XLM`, `USDC`) from a single `XLM` or `USDC` deposit without manually swapping or configuring classic asset trustlines.
+- **Active borrowers & yield farmers:** Lock earning strategy vault shares in `trss_cdp` to mint **TRUSS Dollar (`TRSS`)** for immediate liquidity while keeping 100% of underlying Blend and DeFindex yield accruing.
+- **DAO treasuries & strategy curators:** Auto-optimize allocations across risk profiles (`Conservative`, `Balanced`, `Max Yield`), inspect transparent pool risk scores driven by live utilization, and share 1-click strategy blueprint URLs (`/app?strategy=...`).
+
+## Key Capabilities & Built for Stellar 2026
+
+- **Risk-Scored Live Rate Router:** Reads live Blend v2 3-slope utilization curves and DeFindex rates on-chain, assigns deterministic risk tiers (`Low`, `Moderate`, `Elevated`) factoring in utilization squeeze risk and asset volatility, and auto-optimizes weights across all 6 venues.
+- **Atomic Single-Asset Routing (`truss_strategy_vault`):** `deposit_and_convert` deduplicates target assets and swaps via Soroswap inside the vault (no user trustlines needed), `deploy_all_idle` deploys all venues in one transaction, `rebalance_prepare` corrects drift, and `prepare_exit` + `redeem` exits 100% cleanly in `XLM` or `USDC`.
+- **Collateral-Backed TRUSS Dollar (`TRSS`) with Oracle Guards:** Enforces live Reflector SEP-40 price freshness (`<= 900s`), `5%` collateral haircut, `65%` Max LTV, `75%` liquidation threshold, `4.0%` annual rate, live monthly net-carry simulation, stability reserve redemptions, and a permissionless on-chain **Liquidations** inspector and executor.
+- **Native Stellar Protocol 26 to 30 Stack:** Compiled and deployed on Stellar Testnet **Protocol 30 ("Bell")**, utilizing factory-managed shared vault WASM upgrades (`set_vault_wasm_hash`), automated persistent instance and WASM code TTL management (`scripts/testnet/manage-ttls.mjs`), and fail-closed Testnet network guards.
+
+---
+
 ## Architecture
 
 TRUSS connects two on-chain systems:
@@ -98,6 +113,8 @@ pnpm dev:web
 Then open:
 - Landing Page: `http://localhost:3000`
 - Interactive App: `http://localhost:3000/app`
+- Documentation & User Guide: `http://localhost:3000/docs` and `http://localhost:3000/guide`
+- Legal & Disclosures: `http://localhost:3000/privacy`, `http://localhost:3000/policy`, `http://localhost:3000/disclaimer`
 
 ### 2. Optional: Start the Backend Indexer & API
 ```bash
