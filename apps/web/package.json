@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",
-    "build": "next build",
+    "build": "pnpm --filter @truss/schemas --filter @truss/stellar build && next build",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "node -e \"console.log('Web package checks OK')\""

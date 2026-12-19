@@ -9,6 +9,7 @@ import {
 import { buildOnChainOracleConsensus } from "@/lib/oracle-consensus";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   let lastErr: unknown;

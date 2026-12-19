@@ -33,6 +33,7 @@ import {
 } from "@/lib/strategy-optimizer";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 const SERVER_INFO = {

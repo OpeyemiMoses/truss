@@ -10,6 +10,7 @@ import {
 } from "@truss/stellar";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function dummySource() {
   const pub = Keypair.random().publicKey();

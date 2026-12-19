@@ -17,6 +17,7 @@ import {
 } from "@/lib/strategy-optimizer";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const X402_RECIPIENT =
   process.env.TRUSS_X402_RECIPIENT ??
