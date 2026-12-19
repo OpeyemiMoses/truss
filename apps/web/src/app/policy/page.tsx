@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsShell, type TocItem } from "@/components/docs/DocsShell";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Protocol Policy · TRUSS",
   description:
     "Operational policies for TRUSS on Stellar Testnet, including fail-closed network guards, non-custodial ownership, governance controls, and responsible disclosure.",
-};
+  path: "/policy",
+});
 
 const TOC: TocItem[] = [
   { id: "testnet-scope", label: "Testnet-Only Policy" },

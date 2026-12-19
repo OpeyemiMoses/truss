@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsShell, type TocItem } from "@/components/docs/DocsShell";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Risk Disclaimer · TRUSS",
   description:
     "Important disclaimers covering Stellar Testnet usage, non-financial-advice status, smart contract risk, oracle risk, and third-party protocol dependencies.",
-};
+  path: "/disclaimer",
+});
 
 const TOC: TocItem[] = [
   { id: "testnet-notice", label: "Testnet Notice" },

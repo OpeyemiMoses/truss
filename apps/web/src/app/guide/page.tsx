@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsShell, type TocItem } from "@/components/docs/DocsShell";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "User Guide · TRUSS",
   description:
-    "Step-by-step guide to connecting Freighter on Stellar Testnet, creating multi-venue yield strategies, rebalancing, and borrowing TRSS.",
-};
+    "Step-by-step guide to connecting Freighter on Stellar Testnet, creating multi-venue yield strategies, rebalancing, and borrowing TRSS or USDC.",
+  path: "/guide",
+});
 
 const TOC: TocItem[] = [
   { id: "quickstart", label: "Quickstart" },

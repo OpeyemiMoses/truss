@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { DEFAULT_OG_IMAGE, SITE_URL } from "@/lib/metadata";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -17,11 +18,28 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TRUSS | Your Strategy. Your Liquidity. (Stellar Testnet)",
+  metadataBase: new URL(SITE_URL),
+  title: "TRUSS | Your Strategy. Your Liquidity.",
   description:
-    "Stellar-native personal yield strategy vaults and overcollateralized TRSS liquidity on Soroban Testnet.",
+    "Personal multi-venue yield vaults and collateralized TRSS liquidity on Stellar Soroban without pausing your returns.",
   icons: {
     icon: "/brand/favicon.svg",
+  },
+  openGraph: {
+    title: "TRUSS | Your Strategy. Your Liquidity.",
+    description:
+      "Personal multi-venue yield vaults and collateralized TRSS liquidity on Stellar Soroban without pausing your returns.",
+    url: "/",
+    siteName: "TRUSS",
+    type: "website",
+    images: [DEFAULT_OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "TRUSS | Your Strategy. Your Liquidity.",
+    description:
+      "Personal multi-venue yield vaults and collateralized TRSS liquidity on Stellar Soroban without pausing your returns.",
+    images: [DEFAULT_OG_IMAGE.url],
   },
 };
 

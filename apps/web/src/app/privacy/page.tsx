@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { DocsShell, type TocItem } from "@/components/docs/DocsShell";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Privacy Policy · TRUSS",
   description:
     "How the TRUSS web interface handles wallet public keys, public Stellar Testnet ledger reads, and user privacy.",
-};
+  path: "/privacy",
+});
 
 const TOC: TocItem[] = [
   { id: "summary", label: "Overview" },

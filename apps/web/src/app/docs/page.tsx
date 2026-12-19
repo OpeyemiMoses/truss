@@ -6,12 +6,14 @@ import {
   VERIFIED_TESTNET_PROTOCOLS,
 } from "@truss/stellar";
 import { DocsShell, type TocItem } from "@/components/docs/DocsShell";
+import { buildPageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Documentation · TRUSS",
   description:
-    "Architecture, smart contracts, live Stellar Testnet yield venues, TRSS overcollateralized borrowing, and Reflector oracle guards for TRUSS.",
-};
+    "Architecture, smart contracts, live Stellar yield venues, TRSS overcollateralized borrowing, scoped MCP delegation, and x402 API docs.",
+  path: "/docs",
+});
 
 const TOC: TocItem[] = [
   { id: "introduction", label: "What is TRUSS?" },
