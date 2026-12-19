@@ -6,6 +6,7 @@ import {
   assertTestnetConfig,
   fetchLiveTestnetOverview,
 } from "@truss/stellar";
+import { buildOnChainOracleConsensus } from "@/lib/oracle-consensus";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,12 @@ export async function GET() {
     });
 
     const overview = await withRetry(() => fetchLiveTestnetOverview(cfg.rpcUrl), 3);
-    return NextResponse.json(overview);
+    const oracleConsensus = await buildOnChainOracleConsensus(overview, cfg.rpcUrl);
+
+    return NextResponse.json({
+      ...overview,
+      oracleConsensus,
+    });
   } catch (err) {
     return NextResponse.json(
       {

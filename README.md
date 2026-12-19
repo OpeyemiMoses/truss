@@ -55,6 +55,10 @@ Run the web app locally (`pnpm install && pnpm --filter @truss/schemas --filter 
 - **Auto-Optimizer & Shareable Strategy URLs:** Live rate-driven weight allocation plus URL-encoded blueprints (`/app?strategy=...&name=...&w=...`).
 - **One-Click Rebalance & Clean Cross-Asset Exit:** Drift detection (`rebalance_prepare`) and full exit (`prepare_exit` + `redeem`) back to `XLM` or `USDC`.
 - **Collateralized TRSS Borrowing with Oracle Guards:** Enforces live Reflector freshness (`<= 900s`), 5% collateral haircut, 65% Max LTV, 75% liquidation threshold, 4.0% annual rate, and locked-collateral mutation blocks.
+- **Borrow & Repay in `TRSS` or `USDC`:** Keep `trss_cdp` as a predictable 4.0% on-chain credit engine while toggling **Receive: `TRSS` | `USDC`** on Borrow and **Repay With: `TRSS` | `USDC`** on Repay (2-step guided Soroswap conversion right inside the Borrow tab).
+- **On-Chain Spot vs. 30m TWAP Oracle Consensus Guard:** Cross-checks Reflector SEP-40 live spot (`<= 900s` staleness check) against 6-round (30m) on-chain Reflector TWAP (`prices(asset, 6)`) and live Soroswap pool reserves, displaying real-time basis-point spread on Overview and Borrow.
+- **Scoped On-Chain AI Agent Delegation & Hosted MCP Server (`/api/mcp`):** Vault owners can delegate an expiring, revocable Soroban `Operator` (`set_operator` / `revoke_operator`) so Claude Code, Codex, Cursor, or Antigravity can deploy idle funds and rebalance drift via JSON-RPC 2.0 Streamable HTTP MCP without ever gaining custody, withdrawal, transfer, or borrow permissions.
+- **Stellar `x402` Machine-Payable Intelligence API (`/api/x402/intel`):** Real HTTP `402 Payment Required` endpoint verified live against Stellar Testnet Horizon (`>= 0.01 XLM`) returning live risk-scored yields, 30m TWAP oracle consensus, and auto-optimized strategy blueprints for autonomous agents.
 - **Permissionless Liquidations Inspector & Executor:** Live on-chain health check for any CDP vault and permissionless `cdp_liquidate` execution when `HF < 1.00x`.
 
 ### Technology and Ecosystem Integration
@@ -87,7 +91,7 @@ All contracts and transactions below are live on **Stellar Testnet** and recorde
 | **Soroswap Router** | External AMM swap router | [`CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD`](https://stellar.expert/explorer/testnet/contract/CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD) |
 | **Reflector SEP-40 Oracle** | External CEX/DEX USD price oracle | [`CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`](https://stellar.expert/explorer/testnet/contract/CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63) |
 
-Active `truss_strategy_vault` WASM hash on `truss_factory`: `62331fc33456a41faa584ecc862349e27c34892b3a726a62ea72d3fdd84e715a`.
+Active `truss_strategy_vault` WASM hash on `truss_factory`: `373a359c9b2063f1d1724356ec16191a8448fafdff6e505b51f4bd8b21c9a93b` (upgraded live on Testnet via [`f2f568f1...`](https://stellar.expert/explorer/testnet/tx/f2f568f1d4a9ff3ff696576d9ae1dcf6695e568142428cf0f915969b07f54111) with scoped non-custodial `Operator` delegation).
 
 #### Stellar Testnet Transactions (Live Verified)
 
@@ -102,6 +106,8 @@ Active `truss_strategy_vault` WASM hash on `truss_factory`: `62331fc33456a41faa5
 | Full Repay & Collateral Unlock | Burned full accrued `TRSS` debt and released 100% of locked vault shares | [`c4a0ba22...`](https://stellar.expert/explorer/testnet/tx/c4a0ba22805d112589d63615cba5b2ff03dc07d90c5ae9c95699353b13f6d358) |
 | Permissionless Liquidation | Liquidated underwater position (`HF 0.88x`), burned `7.0 TRSS`, delivered `XLM` with `0` bad debt | [`617aa6d8...`](https://stellar.expert/explorer/testnet/tx/617aa6d8093545367c8f199c2d8e9dfc82a6a414eb3fbc7ddf6ce7a7d4ebe276) |
 | Auto-Unwind Cross-Asset Exit | Auto-unwound live multi-venue positions during `redeem` back to `XLM` | [`45c31c99...`](https://stellar.expert/explorer/testnet/tx/45c31c9986397a28415530afbcab1792230af3e955dc3df5cc966f11e14b1f3b) |
+| Factory Vault WASM Upgrade | Upgraded `truss_factory` to scoped non-custodial `Operator` vault WASM | [`f2f568f1...`](https://stellar.expert/explorer/testnet/tx/f2f568f1d4a9ff3ff696576d9ae1dcf6695e568142428cf0f915969b07f54111) |
+| Stellar `x402` Paid Intel Call | Verified live `0.02 XLM` Testnet payment unlocking `/api/x402/intel` (`HTTP 200`) | [`29a74c39...`](https://stellar.expert/explorer/testnet/tx/29a74c39b92213106070c1e776a1482d725d191f02c57fe586dc5c26435546a1) |
 
 ### Testing Evidence
 
@@ -382,7 +388,9 @@ pnpm test:security
 | `/api/wallet/[address]` | `GET` | Live wallet balances (`XLM`, `USDC`, `TRSS`), owned/discovered strategy vaults, per-venue deployed amounts, share prices, and locked CDP positions |
 | `/api/swap-quote` | `GET` | Real-time Soroswap AMM constant-product quote (direct and multi-hop) for `XLM`, `USDC`, `wETH`, `wBTC`, and `TRSS` |
 | `/api/cdp-inspect` | `GET` | Live on-chain `trss_cdp.position_health` lookup for any `vaultId` + `owner` pair (returns collateral USD, debt, Health Factor, and liquidation eligibility) |
-| `/api/tx/build` | `POST` | Builds and simulates unsigned Soroban Testnet XDR transactions (`create_vault`, `deposit_and_convert`, `deploy_all_idle`, `rebalance_prepare`, `prepare_exit`, `redeem`, `cdp_lock_and_borrow`, `cdp_repay_and_release`, `cdp_redeem_from_reserve`, `cdp_liquidate`, `soroswap_direct_swap`, and more) |
+| `/api/mcp` | `GET` / `POST` | Streamable HTTP JSON-RPC 2.0 Model Context Protocol (MCP) server (7 tools) for Claude Code, Codex, Cursor, and Antigravity with scoped non-custodial vault operator execution |
+| `/api/x402/intel` | `GET` | Stellar Testnet HTTP 402 (`x402`) machine-payable risk & yield intelligence API verified live against Horizon (`>= 0.01 XLM` payment proof in `X-Payment` header) |
+| `/api/tx/build` | `POST` | Builds and simulates unsigned Soroban Testnet XDR transactions (`create_vault`, `deposit_and_convert`, `deploy_all_idle`, `rebalance_prepare`, `prepare_exit`, `redeem`, `vault_set_operator`, `vault_revoke_operator`, `operator_deploy_all_idle`, `operator_rebalance_prepare`, `cdp_lock_and_borrow`, `cdp_repay_and_release`, `cdp_redeem_from_reserve`, `cdp_liquidate`, `soroswap_direct_swap`) |
 | `/api/tx/submit` | `POST` | Submits Freighter-signed XDR transactions to Stellar Testnet RPC and polls until ledger finality |
 
 ### Optional Backend Indexer (`services/backend/`)

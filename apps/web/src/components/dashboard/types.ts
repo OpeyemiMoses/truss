@@ -10,7 +10,13 @@ import {
   DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   VERIFIED_TESTNET_TOKENS,
 } from "@truss/stellar";
+import type { LiveTestnetOverview } from "@truss/stellar";
 import type { ProtocolKey } from "@/components/brand/ProtocolIcons";
+import type { OnChainOracleConsensus } from "@/lib/oracle-consensus";
+
+export type LiveMarketSnapshot = LiveTestnetOverview & {
+  oracleConsensus?: OnChainOracleConsensus;
+};
 
 export type AppTab = "overview" | "vaults" | "borrow" | "swap" | "activity";
 
@@ -42,6 +48,13 @@ export interface UserVaultItem {
   healthFactor: string | null;
   liquidatable: boolean;
   collateralEligible: boolean;
+  supportsOperator?: boolean;
+  operator?: {
+    address: string;
+    allowAllocationEdits: boolean;
+    expiresAtLedger: number;
+    active: boolean;
+  } | null;
   positions: Array<{
     index: number;
     adapter: string;

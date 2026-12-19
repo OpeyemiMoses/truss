@@ -23,6 +23,7 @@
 - soroswap_adapter: CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH
 - multi_venue_strategy_vault (tMULTI): CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL
 - cdp_collateral_vault (tCDP): CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU
+- active_vault_wasm_hash: 373a359c9b2063f1d1724356ec16191a8448fafdff6e505b51f4bd8b21c9a93b (includes non-custodial scoped Operator delegation)
 
 ## Live External Stellar Testnet Protocols
 - Blend TestnetV2 Pool (XLM, USDC, wETH, wBTC): CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF
@@ -33,11 +34,13 @@
 - Reflector SEP-40 CEX/DEX USD Oracle: CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
 
 ## Web API Routes
-- GET /api/live-testnet: Live Reflector prices, Blend V2 reserves/APYs, Soroswap pools, and TRSS protocol metrics.
-- GET /api/wallet/[address]: Connected wallet balances, deployed strategy vaults, live drift, yields, and Horizon activity.
+- GET /api/live-testnet: Live Reflector prices, 30m on-chain Reflector TWAP consensus, Blend V2 reserves/APYs, Soroswap pools, and TRSS protocol metrics.
+- GET /api/wallet/[address]: Connected wallet balances, deployed strategy vaults, live drift, yields, on-chain Operator delegation status, and Horizon activity.
 - GET /api/swap-quote?tokenIn=&tokenOut=&amountIn=: Optimal 1-hop or 2-hop Soroswap quote with slippage bounds.
 - GET /api/cdp-inspect?owner=&vault=: Live on-chain trss_cdp.position_health inspection for any owner/vault pair.
-- POST /api/tx/build: Pre-simulates unsigned Stellar Testnet Soroban transactions for Freighter signing.
+- GET / POST /api/mcp: Streamable HTTP JSON-RPC 2.0 Model Context Protocol (MCP) server (7 tools) for Claude Code, Codex, Cursor, and Antigravity with scoped non-custodial vault operator execution.
+- GET /api/x402/intel: Stellar Testnet HTTP 402 (x402) machine-payable intelligence feed verified live on Horizon (>= 0.01 XLM payment proof in X-Payment header).
+- POST /api/tx/build: Pre-simulates unsigned Stellar Testnet Soroban transactions (including Borrow/Repay TRSS or USDC, vault_set_operator, vault_revoke_operator, operator_deploy_all_idle, operator_rebalance_prepare).
 - POST /api/tx/submit: Broadcasts signed Stellar Testnet XDR and polls Soroban RPC until finality.
 
 ## Testnet Pool Provenance Disclosure

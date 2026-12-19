@@ -23,7 +23,6 @@ import {
   STELLAR_TESTNET_PASSPHRASE,
   VERIFIED_TESTNET_PROTOCOLS,
   VERIFIED_TESTNET_TOKENS,
-  type LiveTestnetOverview,
 } from "@truss/stellar";
 import { TrussLockup, TrussMark } from "@/components/brand/TrussLogo";
 import { TrussMascot, type MascotState } from "@/components/brand/TrussMascot";
@@ -44,6 +43,7 @@ import {
   formatRatePct,
   shortAddr,
   type AppTab,
+  type LiveMarketSnapshot,
   type SwapQuoteData,
   type UserVaultItem,
   type WalletPortfolioResponse,
@@ -57,7 +57,7 @@ import { ActivityTab } from "./dashboard/ActivityTab";
 
 export function TrussDashboard() {
   const [activeTab, setActiveTab] = useState<AppTab>("overview");
-  const [marketData, setMarketData] = useState<LiveTestnetOverview | null>(null);
+  const [marketData, setMarketData] = useState<LiveMarketSnapshot | null>(null);
   const [refreshingMarkets, setRefreshingMarkets] = useState(false);
 
   // Connected user wallet state
@@ -408,6 +408,7 @@ export function TrussDashboard() {
   // Borrow / Repay / Reserve Redeem / Liquidations state
   const [borrowVaultId, setBorrowVaultId] = useState("");
   const [borrowMode, setBorrowMode] = useState<BorrowMode>("borrow");
+  const [borrowAssetChoice, setBorrowAssetChoice] = useState<"TRSS" | "USDC">("TRSS");
   const [lockSharesInput, setLockSharesInput] = useState("10");
   const [trssAmountInput, setTrssAmountInput] = useState("5");
   const [reserveOutAsset, setReserveOutAsset] = useState<"XLM" | "USDC">("XLM");
@@ -424,7 +425,7 @@ export function TrussDashboard() {
     try {
       const res = await fetch("/api/live-testnet", { cache: "no-store" });
       if (res.ok) {
-        const data = (await res.json()) as LiveTestnetOverview;
+        const data = (await res.json()) as LiveMarketSnapshot;
         if (data.network === "TESTNET") {
           setMarketData(data);
         }
@@ -1567,6 +1568,46 @@ export function TrussDashboard() {
         setTxMessage("You do not have free shares to lock in this strategy.");
         return;
       }
+      if (borrowAssetChoice === "USDC") {
+        setTxState("busy");
+        setTxExplorerUrl(null);
+        setWalletError(null);
+        try {
+          const borrowRaw = BigInt(Math.round(trssAmt * 1e7));
+          await buildSignSubmitStep(
+            {
+              type: "cdp_lock_and_borrow",
+              sourceAddress: walletAddress,
+              vaultId: borrowVaultId,
+              shares: sharesRaw.toString(),
+              trssAmount: borrowRaw.toString(),
+            },
+            "Step 1/2 (Borrow TRSS): "
+          );
+          const swapRes = await buildSignSubmitStep(
+            {
+              type: "soroswap_direct_swap",
+              sourceAddress: walletAddress,
+              path: [
+                DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken,
+                VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+              ],
+              amountIn: borrowRaw.toString(),
+              amountOutMin: "1",
+            },
+            "Step 2/2 (Convert TRSS to USDC): "
+          );
+          setTxState("confirmed");
+          setTxMessage(`Borrowed ${trssAmt} TRSS and converted directly to USDC.`);
+          setTxExplorerUrl(swapRes.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+        } catch (err) {
+          setTxState("error");
+          setTxMessage(formatFriendlyError(err, "cdp_lock_and_borrow"));
+        }
+        return;
+      }
+
       await executeWalletAction(
         {
           type: "cdp_lock_and_borrow",
@@ -1597,6 +1638,57 @@ export function TrussDashboard() {
       }
 
       let repayRaw = BigInt(Math.round(trssAmt * 1e7));
+
+      if (borrowAssetChoice === "USDC") {
+        setTxState("busy");
+        setTxExplorerUrl(null);
+        setWalletError(null);
+        try {
+          const targetTrssRaw =
+            debtRaw > 0n && repayRaw * 1000n >= debtRaw * 995n ? debtRaw + 80_000n : repayRaw;
+          const trssUsdcPeg = (marketData?.trssProtocol?.pegMarkets ?? []).find((m) =>
+            m.quoteSymbol.includes("USDC")
+          );
+          const spotPrice = trssUsdcPeg ? Number(trssUsdcPeg.spotPriceUsd) : 1.0;
+          const usdcInFloat =
+            (Number(targetTrssRaw) / 1e7 / Math.max(0.5, Number.isFinite(spotPrice) ? spotPrice : 1.0)) *
+            1.04;
+          const usdcInRaw = BigInt(Math.max(100_000, Math.ceil(usdcInFloat * 1e7)));
+
+          await buildSignSubmitStep(
+            {
+              type: "soroswap_direct_swap",
+              sourceAddress: walletAddress,
+              path: [
+                VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+                DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken,
+              ],
+              amountIn: usdcInRaw.toString(),
+              amountOutMin: "1",
+            },
+            "Step 1/2 (Swap USDC to TRSS): "
+          );
+          const repayRes = await buildSignSubmitStep(
+            {
+              type: "cdp_repay_and_release",
+              sourceAddress: walletAddress,
+              vaultId: borrowVaultId,
+              trssAmount: targetTrssRaw.toString(),
+              releaseShares: releaseRaw.toString(),
+            },
+            "Step 2/2 (Repay & Unlock Shares): "
+          );
+          setTxState("confirmed");
+          setTxMessage("Converted USDC to TRSS, repaid debt, and unlocked collateral shares.");
+          setTxExplorerUrl(repayRes.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+        } catch (err) {
+          setTxState("error");
+          setTxMessage(formatFriendlyError(err, "cdp_repay_and_release"));
+        }
+        return;
+      }
+
       // If repaying >= 99.5% of debt, add tiny interest cushion (trss_cdp caps burn to exact debt)
       if (debtRaw > 0n && repayRaw * 1000n >= debtRaw * 995n) {
         const buffered = debtRaw + 50_000n;
@@ -2041,6 +2133,33 @@ export function TrussDashboard() {
               onApplyEditOptimize={applyEditOptimize}
               onChangeEditInput={setEditInputByKey}
               onSaveVaultAllocations={handleUpdateVaultAllocations}
+              onSetOperator={async ({ vault, operator, allowAllocationEdits, expiresInDays }) => {
+                if (!walletAddress) return;
+                await executeWalletAction(
+                  {
+                    type: "vault_set_operator",
+                    sourceAddress: walletAddress,
+                    vaultId: vault.vaultId,
+                    operator,
+                    allowAllocationEdits,
+                    expiresInDays,
+                  },
+                  `Delegating scoped AI Agent operator on ${vault.name}...`,
+                  `Delegated scoped operator ${shortAddr(operator)} on ${vault.name} (${expiresInDays}d expiry).`
+                );
+              }}
+              onRevokeOperator={async (vault) => {
+                if (!walletAddress) return;
+                await executeWalletAction(
+                  {
+                    type: "vault_revoke_operator",
+                    sourceAddress: walletAddress,
+                    vaultId: vault.vaultId,
+                  },
+                  `Revoking AI Agent operator on ${vault.name}...`,
+                  `Revoked AI Agent operator access on ${vault.name}.`
+                );
+              }}
             />
           )}
 
@@ -2055,6 +2174,7 @@ export function TrussDashboard() {
               borrowVaultId={borrowVaultId}
               selectedBorrowVault={selectedBorrowVault}
               borrowMode={borrowMode}
+              borrowAssetChoice={borrowAssetChoice}
               lockSharesInput={lockSharesInput}
               trssAmountInput={trssAmountInput}
               reserveOutAsset={reserveOutAsset}
@@ -2063,6 +2183,7 @@ export function TrussDashboard() {
               busy={txState === "busy"}
               onSelectBorrowVault={setBorrowVaultId}
               onChangeBorrowMode={setBorrowMode}
+              onChangeBorrowAssetChoice={setBorrowAssetChoice}
               onChangeLockShares={setLockSharesInput}
               onChangeTrssAmount={setTrssAmountInput}
               onChangeReserveOutAsset={setReserveOutAsset}

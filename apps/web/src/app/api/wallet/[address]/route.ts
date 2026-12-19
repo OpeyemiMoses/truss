@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { StrKey } from "@stellar/stellar-sdk";
+import { Account, Contract, Keypair, StrKey, TransactionBuilder, scValToNative } from "@stellar/stellar-sdk";
+import { Server } from "@stellar/stellar-sdk/rpc";
 import {
   DEFAULT_TESTNET_HORIZON_URL,
   DEFAULT_TESTNET_RPC_URL,
@@ -71,6 +72,62 @@ function summarizeOperation(op: HorizonOperation): { title: string; detail: stri
     title: op.type.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase()),
     detail: op.transaction_successful ? "Confirmed" : "Failed",
   };
+}
+
+async function fetchVaultOperatorStatus(
+  vaultId: string,
+  rpcUrl: string,
+  latestLedger: number
+): Promise<{
+  supportsOperator: boolean;
+  operator: {
+    address: string;
+    allowAllocationEdits: boolean;
+    expiresAtLedger: number;
+    active: boolean;
+  } | null;
+}> {
+  try {
+    const server = new Server(rpcUrl);
+    const dummy = new Account(Keypair.random().publicKey(), "0");
+    const tx = new TransactionBuilder(dummy, {
+      fee: "100",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+    })
+      .addOperation(new Contract(vaultId).call("operator_config"))
+      .setTimeout(30)
+      .build();
+    const sim = await server.simulateTransaction(tx);
+    if ("error" in sim && sim.error) {
+      return { supportsOperator: false, operator: null };
+    }
+    if (!("result" in sim) || !sim.result?.retval) {
+      return { supportsOperator: true, operator: null };
+    }
+    const decoded = scValToNative(sim.result.retval) as
+      | {
+          operator?: string;
+          allow_allocation_edits?: boolean;
+          expires_at_ledger?: number | bigint;
+        }
+      | null
+      | undefined;
+    if (!decoded || !decoded.operator) {
+      return { supportsOperator: true, operator: null };
+    }
+    const expiresAtLedger = Number(decoded.expires_at_ledger ?? 0);
+    return {
+      supportsOperator: true,
+      operator: {
+        address: String(decoded.operator),
+        allowAllocationEdits: Boolean(decoded.allow_allocation_edits),
+        expiresAtLedger,
+        active: latestLedger === 0 ? expiresAtLedger > 0 : expiresAtLedger >= latestLedger,
+      },
+    };
+  } catch {
+    return { supportsOperator: false, operator: null };
+  }
 }
 
 function stroopsToFixed(raw: string | undefined, decimals = 2): string {
@@ -198,6 +255,19 @@ export async function GET(
       : null;
     const usdc = usdcRaw !== null ? stroopsToFixed(usdcRaw.toString()) : fallbackUsdc;
     const trss = portfolio ? stroopsToFixed(portfolio.balances.trss) : "0.00";
+
+    const latestLedger = await new Server(cfg.rpcUrl)
+      .getLatestLedger()
+      .then((l) => l.sequence)
+      .catch(() => 0);
+
+    const operatorEntries = await Promise.all(
+      (portfolio?.vaults ?? []).map(async (item) => [
+        item.vault.vaultContractId,
+        await fetchVaultOperatorStatus(item.vault.vaultContractId, cfg.rpcUrl, latestLedger),
+      ] as const)
+    );
+    const operatorByVault = new Map(operatorEntries);
 
     const vaults = (portfolio?.vaults ?? []).map((item) => {
       const lockedShares = BigInt(item.cdpPosition?.lockedShares ?? "0");
@@ -346,6 +416,8 @@ export async function GET(
         healthFactor: debtRaw > 0n ? hfRaw.toFixed(2) : null,
         liquidatable: Boolean(item.cdpPosition?.liquidatable),
         collateralEligible: item.vault.isCollateralEligible,
+        supportsOperator: operatorByVault.get(item.vault.vaultContractId)?.supportsOperator ?? false,
+        operator: operatorByVault.get(item.vault.vaultContractId)?.operator ?? null,
         positions,
       };
     });

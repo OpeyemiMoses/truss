@@ -27,7 +27,7 @@ const RPC_URL = process.env.SOROBAN_RPC_URL || DEFAULT_TESTNET_RPC_URL;
 const WARN_LEDGERS = 50_000; // ~3 days
 const EXTEND_THRESHOLD = 450_000; // ~26 days (keeps all contracts well past 30-day window on --extend)
 const EXTEND_TO = 518_400; // ~30 days
-const VAULT_WASM_HASH = "62331fc33456a41faa584ecc862349e27c34892b3a726a62ea72d3fdd84e715a";
+const VAULT_WASM_HASH = "373a359c9b2063f1d1724356ec16191a8448fafdff6e505b51f4bd8b21c9a93b";
 const SHOULD_EXTEND = process.argv.includes("--extend");
 const KEY_FILE = path.join(
   process.env.HOME || "/tmp",

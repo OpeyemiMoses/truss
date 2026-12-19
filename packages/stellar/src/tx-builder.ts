@@ -134,6 +134,43 @@ export type TrussTxAction =
       }>;
     }
   | {
+      type: "vault_set_operator";
+      sourceAddress: string;
+      vaultId: string;
+      operator: string;
+      allowAllocationEdits: boolean;
+      expiresAtLedger?: number;
+      expiresInDays?: number;
+    }
+  | {
+      type: "vault_revoke_operator";
+      sourceAddress: string;
+      vaultId: string;
+    }
+  | {
+      type: "operator_deploy_all_idle";
+      sourceAddress: string;
+      vaultId: string;
+      minOutBps?: number;
+    }
+  | {
+      type: "operator_rebalance_prepare";
+      sourceAddress: string;
+      vaultId: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
+      type: "operator_set_allocations";
+      sourceAddress: string;
+      vaultId: string;
+      allocations: Array<{
+        adapter: string;
+        venue: string;
+        asset: string;
+        targetBps: number;
+      }>;
+    }
+  | {
       type: "vault_withdraw_from_venue";
       sourceAddress: string;
       vaultId: string;
@@ -198,7 +235,7 @@ function serializeBigInts(val: unknown): unknown {
   return val;
 }
 
-function buildOperationForAction(action: TrussTxAction): xdr.Operation {
+function buildOperationForAction(action: TrussTxAction, latestLedger = 0): xdr.Operation {
   switch (action.type) {
     case "create_strategy_vault": {
       const saltBytes = new Uint8Array(32);
@@ -364,6 +401,64 @@ function buildOperationForAction(action: TrussTxAction): xdr.Operation {
       return new Contract(action.vaultId).call("set_allocations", allocVec);
     }
 
+    case "vault_set_operator": {
+      const days = Math.max(1, Math.min(30, action.expiresInDays ?? 7));
+      const expiresAt = action.expiresAtLedger ?? latestLedger + days * 17_280;
+      return new Contract(action.vaultId).call(
+        "set_operator",
+        new Address(action.operator).toScVal(),
+        xdr.ScVal.scvBool(action.allowAllocationEdits),
+        xdr.ScVal.scvU32(expiresAt)
+      );
+    }
+
+    case "vault_revoke_operator":
+      return new Contract(action.vaultId).call("revoke_operator");
+
+    case "operator_deploy_all_idle":
+      return new Contract(action.vaultId).call(
+        "operator_deploy_all_idle",
+        xdr.ScVal.scvU32(action.minOutBps ?? 9500)
+      );
+
+    case "operator_rebalance_prepare": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(action.vaultId).call(
+        "operator_rebalance_prepare",
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapAdapter).toScVal(),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
+
+    case "operator_set_allocations": {
+      const allocVec = xdr.ScVal.scvVec(
+        action.allocations.map((a) =>
+          xdr.ScVal.scvMap([
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("adapter"),
+              val: new Address(a.adapter).toScVal(),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("asset"),
+              val: new Address(a.asset).toScVal(),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("target_bps"),
+              val: xdr.ScVal.scvU32(a.targetBps),
+            }),
+            new xdr.ScMapEntry({
+              key: xdr.ScVal.scvSymbol("venue"),
+              val: new Address(a.venue).toScVal(),
+            }),
+          ])
+        )
+      );
+      return new Contract(action.vaultId).call("operator_set_allocations", allocVec);
+    }
+
     case "vault_withdraw_from_venue":
       return new Contract(action.vaultId).call(
         "withdraw_from_venue",
@@ -449,7 +544,11 @@ export async function buildSimulatedTestnetTx(
   await assertTestnetRpc(rpcUrl);
   const server = new Server(rpcUrl);
   const account = await server.getAccount(action.sourceAddress);
-  const op = buildOperationForAction(action);
+  const latestLedger =
+    action.type === "vault_set_operator" && !action.expiresAtLedger
+      ? (await server.getLatestLedger()).sequence
+      : 0;
+  const op = buildOperationForAction(action, latestLedger);
 
   const tx = new TransactionBuilder(account, {
     fee: "100000",

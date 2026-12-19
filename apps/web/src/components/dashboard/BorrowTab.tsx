@@ -2,11 +2,15 @@
 
 import React from "react";
 import { ArrowRight, Coins, Lock, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { LiveTestnetOverview } from "@truss/stellar";
 import { TrussMascot } from "@/components/brand/TrussMascot";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { LiquidationPanel } from "./LiquidationPanel";
-import { formatRatePct, type UserVaultItem, type WalletPortfolioResponse } from "./types";
+import {
+  formatRatePct,
+  type LiveMarketSnapshot,
+  type UserVaultItem,
+  type WalletPortfolioResponse,
+} from "./types";
 
 export type BorrowMode = "borrow" | "repay" | "reserve" | "liquidate";
 
@@ -24,10 +28,11 @@ export interface BorrowSimPreview {
 interface BorrowTabProps {
   walletAddress: string | null;
   portfolio: WalletPortfolioResponse | null;
-  marketData: LiveTestnetOverview | null;
+  marketData: LiveMarketSnapshot | null;
   borrowVaultId: string;
   selectedBorrowVault: UserVaultItem | null;
   borrowMode: BorrowMode;
+  borrowAssetChoice: "TRSS" | "USDC";
   lockSharesInput: string;
   trssAmountInput: string;
   reserveOutAsset: "XLM" | "USDC";
@@ -41,6 +46,7 @@ interface BorrowTabProps {
   busy: boolean;
   onSelectBorrowVault: (vaultId: string) => void;
   onChangeBorrowMode: (mode: BorrowMode) => void;
+  onChangeBorrowAssetChoice: (asset: "TRSS" | "USDC") => void;
   onChangeLockShares: (v: string) => void;
   onChangeTrssAmount: (v: string) => void;
   onChangeReserveOutAsset: (a: "XLM" | "USDC") => void;
@@ -59,6 +65,7 @@ export function BorrowTab({
   borrowVaultId,
   selectedBorrowVault,
   borrowMode,
+  borrowAssetChoice,
   lockSharesInput,
   trssAmountInput,
   reserveOutAsset,
@@ -67,6 +74,7 @@ export function BorrowTab({
   busy,
   onSelectBorrowVault,
   onChangeBorrowMode,
+  onChangeBorrowAssetChoice,
   onChangeLockShares,
   onChangeTrssAmount,
   onChangeReserveOutAsset,
@@ -76,6 +84,17 @@ export function BorrowTab({
   const oracleAges = (marketData?.oracles ?? []).map((o) => o.ageSeconds);
   const maxAge = oracleAges.length > 0 ? Math.max(...oracleAges) : null;
   const oracleFresh = maxAge !== null && maxAge <= 900;
+  const consensus = marketData?.oracleConsensus;
+  const trssUsdcPeg = (marketData?.trssProtocol?.pegMarkets ?? []).find((m) =>
+    m.quoteSymbol.includes("USDC")
+  );
+  const trssSpotUsdc = trssUsdcPeg ? Number(trssUsdcPeg.spotPriceUsd) : 1.0;
+  const numericTrss = Math.max(0, Number(trssAmountInput) || 0);
+  const estUsdcReceive = numericTrss * (Number.isFinite(trssSpotUsdc) ? trssSpotUsdc : 1.0) * 0.995;
+  const estUsdcNeeded =
+    numericTrss > 0
+      ? (numericTrss / Math.max(0.5, Number.isFinite(trssSpotUsdc) ? trssSpotUsdc : 1.0)) * 1.02
+      : 0;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
@@ -202,6 +221,30 @@ export function BorrowTab({
               </div>
             </div>
           </div>
+          {consensus && (
+            <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-black/[0.06] text-[11.5px]">
+              <div className="inline-flex items-center gap-1.5 text-[#646875]">
+                <span>Spot vs. 30m TWAP Guard</span>
+                <InfoTip
+                  align="left"
+                  text="Cross-checks Reflector SEP-40 live spot prices against 6-round (30m) on-chain Reflector TWAP and Soroswap pool reserves to detect sudden price spikes."
+                />
+              </div>
+              <span
+                className={`font-mono font-semibold ${
+                  consensus.status === "healthy"
+                    ? "text-[#15803D]"
+                    : consensus.status === "warning"
+                      ? "text-[#B45309]"
+                      : "text-[#DC2626]"
+                }`}
+              >
+                {consensus.maxObservedTwapSpreadBps !== null
+                  ? `${consensus.maxObservedTwapSpreadBps} bps · ${consensus.status === "healthy" ? "Aligned" : consensus.status === "warning" ? "Volatile" : "Stale"}`
+                  : "Checking..."}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -309,6 +352,35 @@ export function BorrowTab({
             </div>
           ) : (
             <>
+              <div className="flex items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#646875]">
+                  <span>{borrowMode === "borrow" ? "Receive Asset" : "Repay With"}</span>
+                  <InfoTip
+                    align="left"
+                    text={
+                      borrowMode === "borrow"
+                        ? "TRSS mints directly in 1 transaction. Choosing USDC mints TRSS and auto-swaps to USDC via Soroswap in a 2-step flow."
+                        : "TRSS repays 1:1 directly. Choosing USDC auto-swaps USDC to TRSS via Soroswap first, then burns TRSS and unlocks your shares."
+                    }
+                  />
+                </div>
+                <div className="flex items-center gap-4 text-[12.5px] font-bold">
+                  {(["TRSS", "USDC"] as const).map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      data-active={borrowAssetChoice === choice ? "true" : "false"}
+                      onClick={() => onChangeBorrowAssetChoice(choice)}
+                      className={`truss-underline pb-0.5 ${
+                        borrowAssetChoice === choice ? "text-[#090A0D]" : "text-[#767A87]"
+                      }`}
+                    >
+                      {choice}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-1.5 text-[12.5px] font-medium text-[#525560]">
                 <div>Select Vault</div>
                 <select
@@ -377,10 +449,13 @@ export function BorrowTab({
                           );
                           onChangeTrssAmount(safeTrss.toFixed(2));
                         } else {
-                          const maxRepay = Math.min(
-                            Number(portfolio?.balances.trss ?? 0),
-                            Number(selectedBorrowVault.debtTrss)
-                          );
+                          const maxRepay =
+                            borrowAssetChoice === "USDC"
+                              ? Number(selectedBorrowVault.debtTrss)
+                              : Math.min(
+                                  Number(portfolio?.balances.trss ?? 0),
+                                  Number(selectedBorrowVault.debtTrss)
+                                );
                           onChangeTrssAmount(maxRepay.toFixed(2));
                         }
                       }}
@@ -500,6 +575,21 @@ export function BorrowTab({
                     </div>
                   </div>
 
+                  {borrowAssetChoice === "USDC" && numericTrss > 0 && (
+                    <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-[12px]">
+                      <span className="text-[#646875]">
+                        {borrowMode === "borrow"
+                          ? "2-Step Route (Mint TRSS -> Swap USDC)"
+                          : "2-Step Route (Swap USDC -> Burn TRSS)"}
+                      </span>
+                      <span className="font-mono font-bold text-[#090A0D]">
+                        {borrowMode === "borrow"
+                          ? `~${estUsdcReceive.toFixed(2)} USDC`
+                          : `~${estUsdcNeeded.toFixed(2)} USDC`}
+                      </span>
+                    </div>
+                  )}
+
                   {borrowSim.exceedsMaxLtv && (
                     <div className="text-[11.5px] font-medium text-[#DC2626]">
                       Exceeds {borrowRisk.maxLtvPct}% borrow limit. Lock more shares or lower TRSS
@@ -524,9 +614,13 @@ export function BorrowTab({
             >
               <span>
                 {borrowMode === "borrow"
-                  ? "Lock Collateral & Borrow TRSS"
+                  ? borrowAssetChoice === "USDC"
+                    ? "Lock, Borrow & Convert to USDC"
+                    : "Lock Collateral & Borrow TRSS"
                   : borrowMode === "repay"
-                    ? "Repay & Release Shares"
+                    ? borrowAssetChoice === "USDC"
+                      ? "Swap USDC & Repay Debt"
+                      : "Repay & Release Shares"
                     : `Redeem TRSS for ${reserveOutAsset}`}
               </span>
               <ArrowRight className="w-4 h-4" />

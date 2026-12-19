@@ -19,6 +19,7 @@ const TOC: TocItem[] = [
   { id: "venues", label: "Live Yield Venues" },
   { id: "trss", label: "TRUSS Dollar (TRSS)" },
   { id: "oracle-guards", label: "Oracle & Risk Guards" },
+  { id: "agents-mcp-x402", label: "AI Agents (MCP & x402)" },
   { id: "testnet-pools", label: "Testnet Liquidity" },
   { id: "contracts", label: "Deployed Contracts" },
 ];
@@ -303,7 +304,72 @@ export default function DocsPage() {
         </ul>
       </section>
 
-      {/* SECTION 6: TESTNET LIQUIDITY & POOL PROVENANCE */}
+      {/* SECTION 6: AI AGENTS (MCP & x402) */}
+      <section
+        id="agents-mcp-x402"
+        className="scroll-mt-32 space-y-5 pt-8 border-t border-[#E4E6E9]"
+      >
+        <h2 className="text-[24px] font-normal tracking-[-0.02em] text-[#090A0D]">
+          AI Agents: Scoped MCP Server &amp; Stellar x402 API
+        </h2>
+        <p>
+          TRUSS natively supports the Stellar 2026 agent economy with two machine-ready interfaces:
+          a hosted <strong>Model Context Protocol (MCP)</strong> server at{" "}
+          <code className="font-mono text-[13px]">/api/mcp</code> for Claude Code, Codex, Cursor,
+          and Antigravity, plus an <strong>HTTP 402 (x402)</strong> pay-per-call intelligence feed at{" "}
+          <code className="font-mono text-[13px]">/api/x402/intel</code> settled in native Testnet{" "}
+          <code className="font-mono text-[13px]">XLM</code>.
+        </p>
+
+        <div className="rounded-[16px] border border-[#E4E6E9] bg-[#FAFAFC] p-5 space-y-3 text-[14px]">
+          <div className="font-semibold text-[#090A0D]">
+            On-Chain Scoped Operator Delegation (Zero Wallet Custody Risk)
+          </div>
+          <p className="text-[#525560]">
+            Vault owners can authorize a dedicated, expiring AI Agent operator key via{" "}
+            <code className="font-mono text-[12.5px]">set_operator(operator, allow_allocation_edits, expires_at_ledger)</code>{" "}
+            from the Vaults tab, and kill access in one click via{" "}
+            <code className="font-mono text-[12.5px]">revoke_operator()</code>. Enforced directly
+            in Soroban: an operator can only call{" "}
+            <code className="font-mono text-[12.5px]">operator_deploy_all_idle</code>,{" "}
+            <code className="font-mono text-[12.5px]">operator_rebalance_prepare</code>, and
+            optionally <code className="font-mono text-[12.5px]">operator_set_allocations</code>{" "}
+            when collateral is unlocked. It can never withdraw, transfer shares, or borrow TRSS.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-[16px] border border-[#E4E6E9] bg-[#090A0D] p-5 text-[#E5E7EB] space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#9CA3AF]">
+              Claude Code / Codex / Cursor MCP Config
+            </div>
+            <pre className="text-[12px] font-mono overflow-x-auto leading-relaxed">
+{`{
+  "mcpServers": {
+    "truss": {
+      "url": "http://localhost:3000/api/mcp"
+    }
+  }
+}`}
+            </pre>
+          </div>
+          <div className="rounded-[16px] border border-[#E4E6E9] bg-[#090A0D] p-5 text-[#E5E7EB] space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#9CA3AF]">
+              Stellar x402 Machine-Payable Intel
+            </div>
+            <pre className="text-[12px] font-mono overflow-x-auto leading-relaxed">
+{`# 1. Inspect HTTP 402 payment challenge
+curl -i http://localhost:3000/api/x402/intel
+
+# 2. Pay >= 0.01 XLM on Testnet & retry
+curl -H "X-Payment: <STELLAR_TX_HASH>" \\
+  http://localhost:3000/api/x402/intel`}
+            </pre>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 7: TESTNET LIQUIDITY & POOL PROVENANCE */}
       <section id="testnet-pools" className="scroll-mt-32 space-y-5 pt-8 border-t border-[#E4E6E9]">
         <h2 className="text-[24px] font-normal tracking-[-0.02em] text-[#090A0D]">
           Testnet Liquidity &amp; Pool Provenance

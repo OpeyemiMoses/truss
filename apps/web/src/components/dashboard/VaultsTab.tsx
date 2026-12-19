@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
   ArrowUpFromLine,
+  Bot,
   Check,
   ChevronDown,
   ChevronUp,
@@ -23,6 +24,7 @@ import { InfoTip } from "@/components/ui/InfoTip";
 import type { OptimizerProfile, VenueKey } from "@/lib/strategy-optimizer";
 import {
   formatRatePct,
+  shortAddr,
   type UserVaultItem,
   type WalletPortfolioResponse,
 } from "./types";
@@ -77,6 +79,13 @@ interface VaultsTabProps {
   onApplyEditOptimize: (profile: OptimizerProfile) => void;
   onChangeEditInput: (key: VenueKey, value: string) => void;
   onSaveVaultAllocations: (vault: UserVaultItem) => void;
+  onSetOperator: (params: {
+    vault: UserVaultItem;
+    operator: string;
+    allowAllocationEdits: boolean;
+    expiresInDays: number;
+  }) => Promise<void>;
+  onRevokeOperator: (vault: UserVaultItem) => Promise<void>;
 }
 
 export function VaultsTab({
@@ -122,7 +131,13 @@ export function VaultsTab({
   onApplyEditOptimize,
   onChangeEditInput,
   onSaveVaultAllocations,
+  onSetOperator,
+  onRevokeOperator,
 }: VaultsTabProps) {
+  const [agentPanelVaultId, setAgentPanelVaultId] = useState<string | null>(null);
+  const [operatorAddrInput, setOperatorAddrInput] = useState("");
+  const [allowAllocEdits, setAllowAllocEdits] = useState(false);
+  const [expiryDays, setExpiryDays] = useState<number>(7);
   const editFields: Array<{ key: VenueKey; label: string }> = [
     { key: "blendUsdc", label: "Blend USDC %" },
     { key: "blendXlm", label: "Blend XLM %" },
@@ -863,6 +878,128 @@ export function VaultsTab({
                       </div>
                     </div>
                   )}
+
+                  {/* Scoped On-Chain AI Agent (MCP) Delegation Row */}
+                  <div className="pt-3 border-t border-black/[0.06] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="inline-flex items-center gap-1.5 text-[#525560]">
+                        <Bot className="w-3.5 h-3.5 text-[#090A0D]" />
+                        <span className="font-semibold text-[#090A0D]">AI Agent Access (MCP)</span>
+                        <InfoTip
+                          align="left"
+                          text="Delegate scoped on-chain access to a Claude, Codex, or MCP agent key. Enforced in Soroban: operators can only deploy idle balances and rebalance inside this vault, and can never withdraw, transfer shares, or borrow."
+                        />
+                        {v.operator?.active ? (
+                          <span className="font-mono text-[11px] text-[#15803D]">
+                            · {shortAddr(v.operator.address)} (
+                            {v.operator.allowAllocationEdits ? "Rebalance + Weights" : "Rebalance"}
+                            )
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] text-[#767A87]">
+                            · {v.supportsOperator ? "Not delegated" : "New vaults only"}
+                          </span>
+                        )}
+                      </div>
+                      {v.supportsOperator && (
+                        <div className="flex items-center gap-3.5">
+                          {v.operator?.active && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void onRevokeOperator(v)}
+                              className="truss-underline text-[12px] font-semibold text-[#DC2626] disabled:opacity-40"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (agentPanelVaultId === v.vaultId) {
+                                setAgentPanelVaultId(null);
+                              } else {
+                                setOperatorAddrInput(v.operator?.address ?? "");
+                                setAllowAllocEdits(Boolean(v.operator?.allowAllocationEdits));
+                                setAgentPanelVaultId(v.vaultId);
+                              }
+                            }}
+                            className="truss-underline text-[12px] font-semibold text-[#090A0D]"
+                          >
+                            {agentPanelVaultId === v.vaultId ? "Close" : "Configure"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {v.supportsOperator && agentPanelVaultId === v.vaultId && (
+                      <div className="rounded-xl bg-[#F4F5F8] border border-black/[0.08] p-4 space-y-3.5 text-[12px]">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="sm:col-span-2 space-y-1">
+                            <span className="text-[11.5px] font-medium text-[#525560]">
+                              Operator Public Key (Stellar G...)
+                            </span>
+                            <input
+                              type="text"
+                              value={operatorAddrInput}
+                              onChange={(e) => setOperatorAddrInput(e.target.value)}
+                              placeholder="G... (dedicated agent keypair)"
+                              className="w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 font-mono text-[12px] text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11.5px] font-medium text-[#525560]">
+                              Auto-Expiry
+                            </span>
+                            <select
+                              value={expiryDays}
+                              onChange={(e) => setExpiryDays(Number(e.target.value))}
+                              className="w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 font-semibold text-[12px] text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
+                            >
+                              <option value={1}>1 day</option>
+                              <option value={7}>7 days</option>
+                              <option value={30}>30 days</option>
+                            </select>
+                          </label>
+                        </div>
+
+                        <label className="flex items-center gap-2 text-[12px] text-[#3F424D] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allowAllocEdits}
+                            onChange={(e) => setAllowAllocEdits(e.target.checked)}
+                            className="h-3.5 w-3.5 accent-[#090A0D]"
+                          />
+                          <span>
+                            Allow agent to update allowlisted venue weights (blocked when collateral
+                            is locked)
+                          </span>
+                        </label>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <span className="text-[11px] font-mono text-[#646875]">
+                            MCP Endpoint: /api/mcp · Cannot withdraw or borrow
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || !operatorAddrInput.trim().startsWith("G")}
+                            onClick={async () => {
+                              await onSetOperator({
+                                vault: v,
+                                operator: operatorAddrInput.trim(),
+                                allowAllocationEdits: allowAllocEdits,
+                                expiresInDays: expiryDays,
+                              });
+                              setAgentPanelVaultId(null);
+                            }}
+                            className="truss-btn-primary bg-[#090A0D] text-white px-4 py-2 text-[12px] font-semibold disabled:opacity-40"
+                          >
+                            Delegate Scoped Operator
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             );

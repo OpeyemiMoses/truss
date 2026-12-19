@@ -66,6 +66,21 @@ pub struct VaultAllocationsUpdatedEvent {
     pub count: u32,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultOperatorUpdatedEvent {
+    pub owner: Address,
+    pub operator: Address,
+    pub allow_allocation_edits: bool,
+    pub expires_at_ledger: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultOperatorRevokedEvent {
+    pub owner: Address,
+}
+
 pub const TOTAL_BPS: u32 = 10_000;
 pub const SHARE_DECIMALS: u32 = 7;
 pub const SHARE_SCALE: i128 = 10_000_000; // 1.0 share (1e7)
@@ -119,6 +134,14 @@ pub struct AllocationTarget {
 pub struct AllowanceValue {
     pub amount: i128,
     pub expiration_ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OperatorConfig {
+    pub operator: Address,
+    pub allow_allocation_edits: bool,
+    pub expires_at_ledger: u32,
 }
 
 #[contracttype]
@@ -218,6 +241,7 @@ enum DataKey {
     Allocations,
     TotalShares,
     LockedShares,
+    Operator,
     Balance(Address),
     Allowance(Address, Address),
 }
@@ -1001,13 +1025,23 @@ impl TrussStrategyVaultContract {
             .get(&DataKey::Owner)
             .ok_or(VaultError::NotInitialized)?;
         owner.require_auth();
+        Self::do_deploy_all_idle(&env, min_out_bps)
+    }
 
+    /// Delegated Operator entry point to deploy idle balances into allowlisted venues.
+    /// Cannot withdraw or transfer funds out of the vault.
+    pub fn operator_deploy_all_idle(env: Env, min_out_bps: u32) -> Result<i128, VaultError> {
+        Self::require_active_operator(&env, false)?;
+        Self::do_deploy_all_idle(&env, min_out_bps)
+    }
+
+    fn do_deploy_all_idle(env: &Env, min_out_bps: u32) -> Result<i128, VaultError> {
         let core_addr: Address = env
             .storage()
             .instance()
             .get(&DataKey::Core)
             .ok_or(VaultError::NotInitialized)?;
-        let core = TrussCoreClient::new(&env, &core_addr);
+        let core = TrussCoreClient::new(env, &core_addr);
         if core.is_global_paused() {
             return Err(VaultError::ProtocolPaused);
         }
@@ -1020,9 +1054,9 @@ impl TrussStrategyVaultContract {
             .storage()
             .instance()
             .get(&DataKey::Allocations)
-            .unwrap_or(Vec::new(&env));
+            .unwrap_or(Vec::new(env));
 
-        let mut unique_assets: Vec<Address> = Vec::new(&env);
+        let mut unique_assets: Vec<Address> = Vec::new(env);
         for alloc in allocations.iter() {
             if alloc.adapter != vault_addr && !unique_assets.contains(&alloc.asset) {
                 unique_assets.push_back(alloc.asset.clone());
@@ -1032,13 +1066,13 @@ impl TrussStrategyVaultContract {
         let mut grand_total_credited: i128 = 0;
 
         for asset in unique_assets.iter() {
-            let tok = token::Client::new(&env, &asset);
+            let tok = token::Client::new(env, &asset);
             let idle_total = tok.balance(&vault_addr);
             if idle_total <= 0 {
                 continue;
             }
 
-            let mut matching_indices: Vec<u32> = Vec::new(&env);
+            let mut matching_indices: Vec<u32> = Vec::new(env);
             let mut total_matching_bps: u32 = 0;
             for i in 0..allocations.len() {
                 let a = allocations.get(i).unwrap();
@@ -1079,7 +1113,7 @@ impl TrussStrategyVaultContract {
 
                 let min_out = mul_div_down(slice, i128::from(min_out_bps), i128::from(TOTAL_BPS))?;
                 tok.transfer(&vault_addr, &alloc.adapter, &slice);
-                let credited = YieldAdapterClient::new(&env, &alloc.adapter).deposit(
+                let credited = YieldAdapterClient::new(env, &alloc.adapter).deposit(
                     &vault_addr,
                     &alloc.venue,
                     &alloc.asset,
@@ -1100,14 +1134,14 @@ impl TrussStrategyVaultContract {
                 idle_total,
                 total_credited: asset_credited,
             }
-            .publish(&env);
+            .publish(env);
         }
 
         if grand_total_credited <= 0 {
             return Err(VaultError::InsufficientLiquidity);
         }
 
-        extend_instance_ttl(&env);
+        extend_instance_ttl(env);
         Ok(grand_total_credited)
     }
 
@@ -1291,7 +1325,27 @@ impl TrussStrategyVaultContract {
             .get(&DataKey::Owner)
             .ok_or(VaultError::NotInitialized)?;
         owner.require_auth();
+        Self::do_rebalance_prepare(&env, soroswap_adapter, router, deadline)
+    }
 
+    /// Delegated Operator entry point to rebalance vault positions strictly inside the vault.
+    /// Funds never leave the vault contract and locked collateral cannot be mutated.
+    pub fn operator_rebalance_prepare(
+        env: Env,
+        soroswap_adapter: Address,
+        router: Address,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
+        Self::require_active_operator(&env, false)?;
+        Self::do_rebalance_prepare(&env, soroswap_adapter, router, deadline)
+    }
+
+    fn do_rebalance_prepare(
+        env: &Env,
+        soroswap_adapter: Address,
+        router: Address,
+        deadline: u64,
+    ) -> Result<i128, VaultError> {
         if Self::locked_shares(env.clone()) > 0 {
             return Err(VaultError::CollateralLocked);
         }
@@ -1301,7 +1355,7 @@ impl TrussStrategyVaultContract {
             .instance()
             .get(&DataKey::Core)
             .ok_or(VaultError::NotInitialized)?;
-        let core = TrussCoreClient::new(&env, &core_addr);
+        let core = TrussCoreClient::new(env, &core_addr);
         if core.is_global_paused() {
             return Err(VaultError::ProtocolPaused);
         }
@@ -1314,12 +1368,12 @@ impl TrussStrategyVaultContract {
             .storage()
             .instance()
             .get(&DataKey::Allocations)
-            .unwrap_or(Vec::new(&env));
+            .unwrap_or(Vec::new(env));
 
         // 1. Unwind all external deployed positions into vault idle balances
         for alloc in allocations.iter() {
             if alloc.adapter != vault_addr {
-                let adapter_client = YieldAdapterClient::new(&env, &alloc.adapter);
+                let adapter_client = YieldAdapterClient::new(env, &alloc.adapter);
                 let ext_val =
                     adapter_client.underlying_value(&vault_addr, &alloc.venue, &alloc.asset);
                 if ext_val > 0 {
@@ -1340,8 +1394,8 @@ impl TrussStrategyVaultContract {
             .instance()
             .get(&DataKey::BaseAsset)
             .ok_or(VaultError::NotInitialized)?;
-        let mut assets: Vec<Address> = Vec::new(&env);
-        let mut target_bps_vec: Vec<u32> = Vec::new(&env);
+        let mut assets: Vec<Address> = Vec::new(env);
+        let mut target_bps_vec: Vec<u32> = Vec::new(env);
         assets.push_back(base_asset);
         target_bps_vec.push_back(0);
 
@@ -1363,13 +1417,13 @@ impl TrussStrategyVaultContract {
         }
 
         // 3. Value each idle asset in USD via Reflector
-        let mut idle_usd_vec: Vec<i128> = Vec::new(&env);
+        let mut idle_usd_vec: Vec<i128> = Vec::new(env);
         let mut total_usd: i128 = 0;
         for i in 0..assets.len() {
             let asset = assets.get(i).unwrap();
-            let bal = token::Client::new(&env, &asset).balance(&vault_addr);
+            let bal = token::Client::new(env, &asset).balance(&vault_addr);
             let usd = if bal > 0 {
-                Self::asset_amount_to_usd(&env, &core_addr, &asset, bal)?
+                Self::asset_amount_to_usd(env, &core_addr, &asset, bal)?
             } else {
                 0
             };
@@ -1420,8 +1474,8 @@ impl TrussStrategyVaultContract {
 
                 let under_asset = assets.get(j).unwrap();
                 let mut amount_in =
-                    Self::usd_to_asset_amount(&env, &core_addr, &over_asset, move_usd)?;
-                let tok_over = token::Client::new(&env, &over_asset);
+                    Self::usd_to_asset_amount(env, &core_addr, &over_asset, move_usd)?;
+                let tok_over = token::Client::new(env, &over_asset);
                 let avail = tok_over.balance(&vault_addr);
                 if amount_in > avail {
                     amount_in = avail;
@@ -1430,12 +1484,12 @@ impl TrussStrategyVaultContract {
                     continue;
                 }
 
-                let mut path: Vec<Address> = Vec::new(&env);
+                let mut path: Vec<Address> = Vec::new(env);
                 path.push_back(over_asset.clone());
                 path.push_back(under_asset.clone());
 
                 tok_over.transfer(&vault_addr, &soroswap_adapter, &amount_in);
-                let received = SoroswapAdapterClient::new(&env, &soroswap_adapter).swap_exact_in(
+                let received = SoroswapAdapterClient::new(env, &soroswap_adapter).swap_exact_in(
                     &router,
                     &amount_in,
                     &1,
@@ -1449,7 +1503,7 @@ impl TrussStrategyVaultContract {
                     amount_in,
                     received,
                 }
-                .publish(&env);
+                .publish(env);
 
                 excess_i -= move_usd;
                 idle_usd_vec.set(i, idle_usd_vec.get(i).unwrap() - move_usd);
@@ -1460,7 +1514,7 @@ impl TrussStrategyVaultContract {
             }
         }
 
-        extend_instance_ttl(&env);
+        extend_instance_ttl(env);
         Ok(swapped_usd_total)
     }
 
@@ -1632,7 +1686,24 @@ impl TrussStrategyVaultContract {
             .get(&DataKey::Owner)
             .ok_or(VaultError::NotInitialized)?;
         owner.require_auth();
+        Self::do_set_allocations(&env, owner, allocations)
+    }
 
+    /// Delegated Operator entry point to update target allocations when explicitly permitted by owner.
+    /// Still blocked while any shares are locked as TRSS collateral.
+    pub fn operator_set_allocations(
+        env: Env,
+        allocations: Vec<AllocationTarget>,
+    ) -> Result<(), VaultError> {
+        let operator = Self::require_active_operator(&env, true)?;
+        Self::do_set_allocations(&env, operator, allocations)
+    }
+
+    fn do_set_allocations(
+        env: &Env,
+        actor: Address,
+        allocations: Vec<AllocationTarget>,
+    ) -> Result<(), VaultError> {
         let locked = Self::locked_shares(env.clone());
         if locked > 0 {
             return Err(VaultError::CollateralLocked);
@@ -1643,18 +1714,95 @@ impl TrussStrategyVaultContract {
             .instance()
             .get(&DataKey::Core)
             .ok_or(VaultError::NotInitialized)?;
-        validate_allocations(&env, &core_addr, &allocations)?;
+        validate_allocations(env, &core_addr, &allocations)?;
 
         env.storage()
             .instance()
             .set(&DataKey::Allocations, &allocations);
-        extend_instance_ttl(&env);
+        extend_instance_ttl(env);
         VaultAllocationsUpdatedEvent {
-            owner,
+            owner: actor,
             count: allocations.len(),
+        }
+        .publish(env);
+        Ok(())
+    }
+
+    // --- Scoped AI Agent / Operator Delegation (Non-Custodial) ---
+
+    /// Authorizes a scoped, expiring operator address (for example an MCP agent key)
+    /// that can only deploy idle funds, rebalance inside the vault, and optionally update
+    /// allowlisted target weights. Operators can never redeem, transfer, or borrow.
+    pub fn set_operator(
+        env: Env,
+        operator: Address,
+        allow_allocation_edits: bool,
+        expires_at_ledger: u32,
+    ) -> Result<(), VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        if expires_at_ledger <= env.ledger().sequence() {
+            return Err(VaultError::AllowanceExpired);
+        }
+
+        let cfg = OperatorConfig {
+            operator: operator.clone(),
+            allow_allocation_edits,
+            expires_at_ledger,
+        };
+        env.storage().instance().set(&DataKey::Operator, &cfg);
+        extend_instance_ttl(&env);
+
+        VaultOperatorUpdatedEvent {
+            owner,
+            operator,
+            allow_allocation_edits,
+            expires_at_ledger,
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// Immediately revokes any delegated operator access. Owner-only.
+    pub fn revoke_operator(env: Env) -> Result<(), VaultError> {
+        let owner: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Owner)
+            .ok_or(VaultError::NotInitialized)?;
+        owner.require_auth();
+
+        env.storage().instance().remove(&DataKey::Operator);
+        extend_instance_ttl(&env);
+
+        VaultOperatorRevokedEvent { owner }.publish(&env);
+        Ok(())
+    }
+
+    /// Returns the currently configured delegated operator, if any.
+    pub fn operator_config(env: Env) -> Option<OperatorConfig> {
+        env.storage().instance().get(&DataKey::Operator)
+    }
+
+    fn require_active_operator(env: &Env, require_alloc_edit: bool) -> Result<Address, VaultError> {
+        let cfg: OperatorConfig = env
+            .storage()
+            .instance()
+            .get(&DataKey::Operator)
+            .ok_or(VaultError::Unauthorized)?;
+        if cfg.expires_at_ledger < env.ledger().sequence() {
+            return Err(VaultError::AllowanceExpired);
+        }
+        if require_alloc_edit && !cfg.allow_allocation_edits {
+            return Err(VaultError::Unauthorized);
+        }
+        cfg.operator.require_auth();
+        Ok(cfg.operator)
     }
 
     /// Synchronized by `trss_cdp` when shares are locked or released as collateral.
@@ -1951,6 +2099,17 @@ mod test {
 
     #[contractimpl]
     impl LocalZeroAdapter {
+        pub fn deposit(
+            _env: Env,
+            _vault: Address,
+            _venue: Address,
+            _asset: Address,
+            amount: i128,
+            _min_out: i128,
+        ) -> i128 {
+            amount
+        }
+
         pub fn underlying_value(_env: Env, _vault: Address, _venue: Address, _asset: Address) -> i128 {
             0
         }
@@ -2173,5 +2332,101 @@ mod test {
         );
 
         assert!(vault.try_deposit(&usdc, &10_0000000, &1).is_err());
+    }
+
+    #[test]
+    fn scoped_operator_enforces_permissions_expiry_and_cannot_redeem() {
+        let (env, owner, cdp, core_id, _oracle_id, adapter_id, venue, usdc, xlm) = setup_env();
+        let allocs = vec![
+            &env,
+            AllocationTarget {
+                adapter: adapter_id.clone(),
+                venue: venue.clone(),
+                asset: usdc.clone(),
+                target_bps: 7_000,
+            },
+            AllocationTarget {
+                adapter: adapter_id.clone(),
+                venue: venue.clone(),
+                asset: xlm.clone(),
+                target_bps: 3_000,
+            },
+        ];
+
+        let vault_id = env.register(
+            TrussStrategyVaultContract,
+            (
+                owner.clone(),
+                core_id,
+                cdp,
+                String::from_str(&env, "Agent Vault"),
+                String::from_str(&env, "tAGT"),
+                usdc.clone(),
+                allocs,
+            ),
+        );
+        let vault = TrussStrategyVaultContractClient::new(&env, &vault_id);
+        let agent = Address::generate(&env);
+
+        // Deposit 100 USDC as owner
+        vault.deposit(&usdc, &100_0000000, &1);
+
+        // Before delegation, operator calls fail
+        assert!(vault.try_operator_deploy_all_idle(&9_500).is_err());
+        assert!(vault.operator_config().is_none());
+
+        // Owner delegates agent with rebalance/deploy only (allow_allocation_edits = false)
+        let expiry = env.ledger().sequence() + 500;
+        vault.set_operator(&agent, &false, &expiry);
+        let cfg = vault.operator_config().expect("operator config set");
+        assert_eq!(cfg.operator, agent);
+        assert!(!cfg.allow_allocation_edits);
+        assert_eq!(cfg.expires_at_ledger, expiry);
+
+        // Agent CAN deploy idle funds into allowlisted venues
+        let credited = vault.operator_deploy_all_idle(&9_500);
+        assert_eq!(credited, 100_0000000);
+
+        // Agent CANNOT edit allocations when allow_allocation_edits = false
+        let updated_allocs = vec![
+            &env,
+            AllocationTarget {
+                adapter: adapter_id.clone(),
+                venue: venue.clone(),
+                asset: usdc.clone(),
+                target_bps: 5_000,
+            },
+            AllocationTarget {
+                adapter: adapter_id,
+                venue,
+                asset: xlm,
+                target_bps: 5_000,
+            },
+        ];
+        assert!(vault.try_operator_set_allocations(&updated_allocs).is_err());
+
+        // Agent CANNOT redeem owner's shares (agent owns 0 shares)
+        assert!(vault.try_redeem(&agent, &10_0000000, &usdc, &1).is_err());
+
+        // Owner grants allocation edit permission -> agent CAN update allocations while unlocked
+        vault.set_operator(&agent, &true, &expiry);
+        vault.operator_set_allocations(&updated_allocs);
+        assert_eq!(vault.allocations().get(0).unwrap().target_bps, 5_000);
+
+        // Locked collateral still blocks operator allocation edits
+        vault.set_locked_shares(&50_0000000);
+        assert!(vault.try_operator_set_allocations(&updated_allocs).is_err());
+        vault.set_locked_shares(&0);
+
+        // Advancing ledger past expiry automatically blocks operator calls
+        env.ledger().with_mut(|l| l.sequence_number = expiry + 1);
+        assert!(vault.try_operator_set_allocations(&updated_allocs).is_err());
+
+        // Re-granting with a fresh expiry and then revoking immediately blocks all operator actions
+        let fresh_expiry = env.ledger().sequence() + 200;
+        vault.set_operator(&agent, &true, &fresh_expiry);
+        vault.revoke_operator();
+        assert!(vault.operator_config().is_none());
+        assert!(vault.try_operator_set_allocations(&updated_allocs).is_err());
     }
 }

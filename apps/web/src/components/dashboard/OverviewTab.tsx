@@ -2,7 +2,6 @@
 
 import React from "react";
 import { ArrowRight, Coins, Layers, Plus, TrendingUp } from "lucide-react";
-import type { LiveTestnetOverview } from "@truss/stellar";
 import { ProtocolLogo } from "@/components/brand/ProtocolIcons";
 import { AnimatedNumber, RiseIn } from "@/components/ui/MotionPrimitives";
 import { InfoTip } from "@/components/ui/InfoTip";
@@ -11,10 +10,15 @@ import {
   type LiveVenueMetric,
   type VenueKey,
 } from "@/lib/strategy-optimizer";
-import { formatCompactUsd, formatRatePct, type AppTab } from "./types";
+import {
+  formatCompactUsd,
+  formatRatePct,
+  type AppTab,
+  type LiveMarketSnapshot,
+} from "./types";
 
 interface OverviewTabProps {
-  marketData: LiveTestnetOverview | null;
+  marketData: LiveMarketSnapshot | null;
   venueMetrics: Record<VenueKey, LiveVenueMetric>;
   liveDefindexXlmApy: number | null;
   liveDefindexXlmApr: number | null;
@@ -54,25 +58,42 @@ export function OverviewTab({
 
   return (
     <div className="space-y-8">
-      {/* Live Asset Prices */}
+      {/* Live Asset Prices with On-Chain 30m TWAP Spread */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-        {(marketData?.oracles ?? []).map((q, idx) => (
-          <RiseIn key={q.symbol} delayMs={idx * 70}>
-            <div className="truss-card-light rounded-[20px] p-5 space-y-2">
-              <div className="flex items-center justify-between text-[12px] text-[#646875]">
-                <span className="font-medium">{q.symbol} / USD</span>
-                <TrendingUp className="w-3.5 h-3.5 text-[#090A0D]" />
+        {(marketData?.oracles ?? []).map((q, idx) => {
+          const consensusPair =
+            marketData?.oracleConsensus?.pairs?.[q.symbol as "XLM" | "USDC" | "BTC" | "ETH"];
+          return (
+            <RiseIn key={q.symbol} delayMs={idx * 70}>
+              <div className="truss-card-light rounded-[20px] p-5 space-y-2">
+                <div className="flex items-center justify-between text-[12px] text-[#646875]">
+                  <span className="font-medium">{q.symbol} / USD</span>
+                  <TrendingUp className="w-3.5 h-3.5 text-[#090A0D]" />
+                </div>
+                <div className="text-[24px] font-extrabold font-mono tracking-tight text-[#090A0D]">
+                  <AnimatedNumber
+                    value={Number(q.priceUsd)}
+                    decimals={q.symbol === "XLM" ? 4 : 2}
+                    prefix="$"
+                  />
+                </div>
+                {consensusPair?.twapSpreadBps !== null &&
+                  consensusPair?.twapSpreadBps !== undefined && (
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[#767A87]">
+                      <span>30m TWAP</span>
+                      <span
+                        className={
+                          consensusPair.status === "aligned" ? "text-[#15803D]" : "text-[#B45309]"
+                        }
+                      >
+                        {consensusPair.twapSpreadBps} bps
+                      </span>
+                    </div>
+                  )}
               </div>
-              <div className="text-[24px] font-extrabold font-mono tracking-tight text-[#090A0D]">
-                <AnimatedNumber
-                  value={Number(q.priceUsd)}
-                  decimals={q.symbol === "XLM" ? 4 : 2}
-                  prefix="$"
-                />
-              </div>
-            </div>
-          </RiseIn>
-        ))}
+            </RiseIn>
+          );
+        })}
         {!marketData &&
           ["XLM", "USDC", "BTC", "ETH"].map((sym) => (
             <div key={sym} className="truss-card-light rounded-[20px] p-5 space-y-3">
