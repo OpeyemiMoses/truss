@@ -8,6 +8,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Important disclaimers covering Stellar Testnet usage, non-financial-advice status, smart contract risk, oracle risk, and third-party protocol dependencies.",
   path: "/disclaimer",
+  imageSlug: "disclaimer",
 });
 
 const TOC: TocItem[] = [

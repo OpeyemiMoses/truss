@@ -7,6 +7,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "How the TRUSS web interface handles wallet public keys, public Stellar Testnet ledger reads, and user privacy.",
   path: "/privacy",
+  imageSlug: "privacy",
 });
 
 const TOC: TocItem[] = [

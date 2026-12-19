@@ -7,6 +7,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Compose multi-venue Blend & DeFindex yield vaults, borrow TRSS or USDC against earning shares, and delegate scoped AI Agent access on Stellar.",
   path: "/app",
+  imageSlug: "app",
 });
 
 export default function AppDashboardPage() {

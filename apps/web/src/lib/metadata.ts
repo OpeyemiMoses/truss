@@ -2,18 +2,31 @@ import type { Metadata } from "next";
 
 export const SITE_URL = "https://truss-bice.vercel.app";
 
-export const DEFAULT_OG_IMAGE = {
-  url: "/og-preview.png",
-  width: 1200,
-  height: 630,
-  alt: "TRUSS - Your strategy. Your liquidity. Built on Stellar.",
-};
+export type OgImageSlug =
+  | "home"
+  | "app"
+  | "docs"
+  | "guide"
+  | "privacy"
+  | "policy"
+  | "disclaimer";
+
+export function buildOgImage(slug: OgImageSlug, alt: string) {
+  return {
+    url: `/og/${slug}.png`,
+    width: 1200,
+    height: 630,
+    alt,
+  };
+}
 
 export function buildPageMetadata(params: {
   title: string;
   description: string;
   path: string;
+  imageSlug: OgImageSlug;
 }): Metadata {
+  const ogImage = buildOgImage(params.imageSlug, `${params.title} | Built on Stellar`);
   return {
     title: params.title,
     description: params.description,
@@ -23,13 +36,13 @@ export function buildPageMetadata(params: {
       url: params.path,
       siteName: "TRUSS",
       type: "website",
-      images: [DEFAULT_OG_IMAGE],
+      images: [ogImage],
     },
     twitter: {
       card: "summary_large_image",
       title: params.title,
       description: params.description,
-      images: [DEFAULT_OG_IMAGE.url],
+      images: [ogImage.url],
     },
   };
 }

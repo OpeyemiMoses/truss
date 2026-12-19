@@ -13,6 +13,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Architecture, smart contracts, live Stellar yield venues, TRSS overcollateralized borrowing, scoped MCP delegation, and x402 API docs.",
   path: "/docs",
+  imageSlug: "docs",
 });
 
 const TOC: TocItem[] = [

@@ -8,6 +8,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Step-by-step guide to connecting Freighter on Stellar Testnet, creating multi-venue yield strategies, rebalancing, and borrowing TRSS or USDC.",
   path: "/guide",
+  imageSlug: "guide",
 });
 
 const TOC: TocItem[] = [

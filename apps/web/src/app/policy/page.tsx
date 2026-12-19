@@ -8,6 +8,7 @@ export const metadata: Metadata = buildPageMetadata({
   description:
     "Operational policies for TRUSS on Stellar Testnet, including fail-closed network guards, non-custodial ownership, governance controls, and responsible disclosure.",
   path: "/policy",
+  imageSlug: "policy",
 });
 
 const TOC: TocItem[] = [
