@@ -2,13 +2,16 @@
 > Personal multi-venue yield strategy vaults and overcollateralized TRUSS Dollar (TRSS) liquidity built natively on Stellar Soroban (Protocol 30).
 
 ## Quick Links
+- Live Web App: https://truss-bice.vercel.app
+- Interactive App: https://truss-bice.vercel.app/app
+- Documentation Hub: https://truss-bice.vercel.app/docs
+- User Guide: https://truss-bice.vercel.app/guide
+- Hosted MCP Server: https://truss-bice.vercel.app/api/mcp
+- Stellar x402 API: https://truss-bice.vercel.app/api/x402/intel
 - Repository: https://github.com/OpeyemiMoses/truss
-- Interactive App: /app
-- Documentation Hub: /docs
-- User Guide: /guide
-- Privacy Policy: /privacy
-- Protocol Policy: /policy
-- Risk Disclaimer: /disclaimer
+- Privacy Policy: https://truss-bice.vercel.app/privacy
+- Protocol Policy: https://truss-bice.vercel.app/policy
+- Risk Disclaimer: https://truss-bice.vercel.app/disclaimer
 - Deployment Manifest: docs/deployments/testnet.json
 - Threat Model: docs/security/THREAT_MODEL.md
 - Testnet Integrations: docs/integrations/TESTNET_INTEGRATIONS.md

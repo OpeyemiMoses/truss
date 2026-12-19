@@ -347,7 +347,7 @@ export default function DocsPage() {
 {`{
   "mcpServers": {
     "truss": {
-      "url": "http://localhost:3000/api/mcp"
+      "url": "https://truss-bice.vercel.app/api/mcp"
     }
   }
 }`}
@@ -359,11 +359,11 @@ export default function DocsPage() {
             </div>
             <pre className="text-[12px] font-mono overflow-x-auto leading-relaxed">
 {`# 1. Inspect HTTP 402 payment challenge
-curl -i http://localhost:3000/api/x402/intel
+curl -i https://truss-bice.vercel.app/api/x402/intel
 
 # 2. Pay >= 0.01 XLM on Testnet & retry
 curl -H "X-Payment: <STELLAR_TX_HASH>" \\
-  http://localhost:3000/api/x402/intel`}
+  https://truss-bice.vercel.app/api/x402/intel`}
             </pre>
           </div>
         </div>

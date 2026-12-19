@@ -1,0 +1,8 @@
+/contracts/
+/services/
+/tests/
+/scripts/
+/docs/
+.git/
+*.log
+*.tsbuildinfo

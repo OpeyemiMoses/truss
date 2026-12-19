@@ -24,5 +24,8 @@ test_snapshots/
 *.tsbuildinfo
 .DS_Store
 .turbo/
+.vercel/
 coverage/
 services/backend/.data/
+.vercel
+.env*

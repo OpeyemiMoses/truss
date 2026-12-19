@@ -9,12 +9,12 @@ TRUSS unifies fragmented Stellar DeFi lending pools and auto-compounding vaults 
 | **Category** | DeFi, Yield Aggregation, Collateralized Liquidity & Autonomous Agent Infrastructure |
 | **Status** | Live Stellar Testnet MVP (Protocol 30 "Bell") |
 | **Network** | Stellar Testnet (`Test SDF Network ; September 2015`) |
-| **Web App (Local)** | `http://localhost:3000` (Landing) / `http://localhost:3000/app` (Dashboard) |
-| **Documentation Hub** | `/docs` (Architecture, Contracts, Risk Guards, MCP & x402, Manifest) |
-| **User Guide** | `/guide` (Step-by-step Walkthrough & FAQ) |
-| **Hosted MCP Server** | `GET` / `POST` `/api/mcp` (Streamable HTTP JSON-RPC 2.0, 7 tools) |
-| **Stellar `x402` API** | `GET /api/x402/intel` (`HTTP 402` pay-per-call via Testnet `XLM`) |
-| **AI & Judge Index** | [`apps/web/public/llms.txt`](apps/web/public/llms.txt) (served at `/llms.txt`) |
+| **Live Web App** | [https://truss-bice.vercel.app](https://truss-bice.vercel.app) (Landing) / [https://truss-bice.vercel.app/app](https://truss-bice.vercel.app/app) (Dashboard) |
+| **Documentation Hub** | [https://truss-bice.vercel.app/docs](https://truss-bice.vercel.app/docs) (Architecture, Contracts, Risk Guards, MCP & x402, Manifest) |
+| **User Guide** | [https://truss-bice.vercel.app/guide](https://truss-bice.vercel.app/guide) (Step-by-step Walkthrough & FAQ) |
+| **Hosted MCP Server** | `GET` / `POST` [https://truss-bice.vercel.app/api/mcp](https://truss-bice.vercel.app/api/mcp) (Streamable HTTP JSON-RPC 2.0, 7 tools) |
+| **Stellar `x402` API** | `GET` `https://truss-bice.vercel.app/api/x402/intel` (`HTTP 402` pay-per-call via Testnet `XLM`) |
+| **AI & Judge Index** | [https://truss-bice.vercel.app/llms.txt](https://truss-bice.vercel.app/llms.txt) ([`apps/web/public/llms.txt`](apps/web/public/llms.txt)) |
 | **Repository** | [github.com/OpeyemiMoses/truss](https://github.com/OpeyemiMoses/truss) |
 
 ---
@@ -34,15 +34,15 @@ This guide is structured for fast, independent evaluation by hackathon judges an
 
 #### Part A: Zero-Wallet Evaluation (Immediate, 60 Seconds)
 
-Start locally (`pnpm install && pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm dev:web`) and evaluate live Stellar Testnet state without connecting a wallet:
+Open [https://truss-bice.vercel.app/app](https://truss-bice.vercel.app/app) (or run locally with `pnpm dev:web`) to evaluate live Stellar Testnet state without connecting a wallet:
 
 1. **Live Yield Matrix & On-Chain 30m TWAP Oracle Consensus (`/app` -> `Overview`):** Inspect live Reflector SEP-40 USD prices (`XLM`, `USDC`, `BTC`, `ETH`) paired with real-time 6-round (30m) on-chain Reflector TWAP spreads in basis points, all 6 live Blend v2 and DeFindex yield markets with deterministic risk tiers (`Low`, `Moderate`, `Elevated`), and real-time `TRSS` supply, debt, and stability reserves.
 2. **Strategy Builder, Auto-Optimizer & Shareable Blueprints (`Vaults` -> `New Strategy`):** Toggle venues across all 6 live pools, click **Auto-Optimize** (`Conservative`, `Balanced`, `Max Yield`) for live rate-driven weights, and click **Share** to generate a reproducible strategy URL (`/app?strategy=...`).
 3. **Live On-Chain CDP Health Inspector (`Borrow` -> `Liquidations`):** Query `trss_cdp.position_health` live on Soroban RPC for any vault and owner (for example verified vault `CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU`).
 4. **Live MCP Server & `x402` HTTP 402 Machine Payments:**
-   - Inspect live MCP discovery and tools: `curl -s http://localhost:3000/api/mcp`
-   - Run a live MCP strategy optimization tool call via JSON-RPC 2.0: `POST /api/mcp` (`tools/call` -> `truss_optimize_strategy`)
-   - Inspect the live Stellar Testnet `HTTP 402 Payment Required` challenge: `curl -i http://localhost:3000/api/x402/intel`
+   - Inspect live MCP discovery and tools: `curl -s https://truss-bice.vercel.app/api/mcp`
+   - Run a live MCP strategy optimization tool call via JSON-RPC 2.0: `POST https://truss-bice.vercel.app/api/mcp` (`tools/call` -> `truss_optimize_strategy`)
+   - Inspect the live Stellar Testnet `HTTP 402 Payment Required` challenge: `curl -i https://truss-bice.vercel.app/api/x402/intel`
 5. **Editorial Documentation & Legal Portal:** Browse `/docs`, `/guide`, `/privacy`, `/policy`, `/disclaimer`, and `/llms.txt`.
 
 #### Part B: Live Stellar Testnet Wallet Evaluation (Freighter on Testnet)
@@ -175,7 +175,7 @@ Add the TRUSS Streamable HTTP MCP server to your agent client configuration:
 {
   "mcpServers": {
     "truss": {
-      "url": "http://localhost:3000/api/mcp"
+      "url": "https://truss-bice.vercel.app/api/mcp"
     }
   }
 }
@@ -209,11 +209,11 @@ Add the TRUSS Streamable HTTP MCP server to your agent client configuration:
 
 ```bash
 # 1. Request without payment -> receives HTTP 402 + X-Payment-Required Stellar Testnet challenge
-curl -i http://localhost:3000/api/x402/intel
+curl -i https://truss-bice.vercel.app/api/x402/intel
 
 # 2. Send >= 0.01 XLM on Stellar Testnet to payTo and retry with the tx hash
 curl -H "X-Payment: 29a74c39b92213106070c1e776a1482d725d191f02c57fe586dc5c26435546a1" \
-  http://localhost:3000/api/x402/intel
+  https://truss-bice.vercel.app/api/x402/intel
 ```
 
 ---
@@ -451,6 +451,7 @@ This project is licensed under the **MIT License**. See [`LICENSE`](LICENSE) for
 
 ## Contact and Links
 
+- **Live Web App:** [https://truss-bice.vercel.app](https://truss-bice.vercel.app)
 - **Repository:** [https://github.com/OpeyemiMoses/truss](https://github.com/OpeyemiMoses/truss)
 - **Deployment Manifest:** [`docs/deployments/testnet.json`](docs/deployments/testnet.json)
 - **Threat Model:** [`docs/security/THREAT_MODEL.md`](docs/security/THREAT_MODEL.md)
