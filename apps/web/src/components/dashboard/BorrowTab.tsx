@@ -89,12 +89,72 @@ export function BorrowTab({
     m.quoteSymbol.includes("USDC")
   );
   const trssSpotUsdc = trssUsdcPeg ? Number(trssUsdcPeg.spotPriceUsd) : 1.0;
+  const resTrss = Number(trssUsdcPeg?.trssReserve ?? 0) / 1e7;
+  const resUsdc = Number(trssUsdcPeg?.quoteReserve ?? 0) / 1e7;
   const numericTrss = Math.max(0, Number(trssAmountInput) || 0);
-  const estUsdcReceive = numericTrss * (Number.isFinite(trssSpotUsdc) ? trssSpotUsdc : 1.0) * 0.995;
+  const numericShares = Math.max(0, Number(lockSharesInput) || 0);
+  const estUsdcReceive =
+    numericTrss > 0 && resTrss > 0 && resUsdc > 0
+      ? (numericTrss * 0.997 * resUsdc) / (resTrss + numericTrss * 0.997)
+      : numericTrss * (Number.isFinite(trssSpotUsdc) ? trssSpotUsdc : 1.0) * 0.995;
   const estUsdcNeeded =
     numericTrss > 0
-      ? (numericTrss / Math.max(0.5, Number.isFinite(trssSpotUsdc) ? trssSpotUsdc : 1.0)) * 1.02
+      ? resTrss > numericTrss && resUsdc > 0
+        ? ((resUsdc * numericTrss * 1000) / ((resTrss - numericTrss) * 997)) * 1.015
+        : numericTrss * (Number.isFinite(trssSpotUsdc) && trssSpotUsdc > 0 ? trssSpotUsdc : 1.0) * 1.05
       : 0;
+
+  const walletXlm = Number(portfolio?.balances.xlm ?? 0);
+  const walletUsdc = Number(portfolio?.balances.usdc ?? 0);
+  const walletTrss = Number(portfolio?.balances.trss ?? 0);
+  const borrowBlockReason: string | null = (() => {
+    if (!walletAddress || !portfolio || borrowMode === "liquidate") return null;
+    if (walletXlm < 0.5) {
+      return `Insufficient XLM for Stellar network fees (${walletXlm.toFixed(2)} XLM, need >= 0.50 XLM). Click Fund Testnet XLM first.`;
+    }
+    if (borrowMode === "reserve") {
+      if (numericTrss > 0 && numericTrss > walletTrss + 0.0001) {
+        return `Insufficient TRSS balance (need ${numericTrss.toFixed(2)} TRSS, wallet: ${walletTrss.toFixed(2)} TRSS).`;
+      }
+      return null;
+    }
+    if (!selectedBorrowVault) return null;
+    if (borrowMode === "borrow") {
+      const freeShares = Number(selectedBorrowVault.unlockedShares) || 0;
+      if (numericShares > freeShares + 0.0001) {
+        return `Not enough free shares to lock (need ${numericShares.toFixed(4)}, free: ${freeShares.toFixed(4)}).`;
+      }
+      if (borrowSim?.exceedsMaxLtv) {
+        return `Exceeds ${borrowRisk.maxLtvPct}% Max LTV (max safe borrow: ${borrowSim.maxBorrowTrss.toFixed(2)} TRSS).`;
+      }
+      return null;
+    }
+    // Repay mode
+    const lockedShares = Number(selectedBorrowVault.lockedShares) || 0;
+    const debtTrss = Number(selectedBorrowVault.debtTrss) || 0;
+    if (numericShares > lockedShares + 0.0001) {
+      return `Cannot unlock ${numericShares.toFixed(4)} shares (only ${lockedShares.toFixed(4)} locked).`;
+    }
+    if (numericShares >= lockedShares - 0.0001 && lockedShares > 0 && numericTrss < debtTrss - 0.01) {
+      return `Repay full ${debtTrss.toFixed(2)} TRSS debt to unlock all locked shares, or unlock fewer shares.`;
+    }
+    if (borrowAssetChoice === "TRSS" && numericTrss > walletTrss + 0.0001) {
+      return `Insufficient TRSS balance (need ${numericTrss.toFixed(2)} TRSS, wallet: ${walletTrss.toFixed(2)} TRSS). Switch to Repay With: USDC or swap first.`;
+    }
+    if (borrowAssetChoice === "USDC" && numericTrss > 0) {
+      const shortfallTrss = Math.max(0, numericTrss - walletTrss);
+      const neededUsdc =
+        shortfallTrss > 0 && resTrss > shortfallTrss && resUsdc > 0
+          ? ((resUsdc * shortfallTrss * 1000) / ((resTrss - shortfallTrss) * 997)) * 1.015
+          : shortfallTrss > 0
+            ? estUsdcNeeded
+            : 0;
+      if (neededUsdc > 0 && walletUsdc + 0.0001 < neededUsdc) {
+        return `Insufficient USDC (need ~${neededUsdc.toFixed(2)} USDC, wallet: ${walletUsdc.toFixed(2)} USDC). Swap ~${Math.max(1, Math.ceil((neededUsdc - walletUsdc) / 0.1)).toFixed(0)} XLM to USDC on Swap first.`;
+      }
+    }
+    return null;
+  })();
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
@@ -475,52 +535,6 @@ export function BorrowTab({
                 </div>
               </div>
 
-              {borrowAssetChoice === "USDC" && (() => {
-                const trssUsdcPeg = (marketData?.trssProtocol?.pegMarkets ?? []).find((m) =>
-                  m.quoteSymbol.includes("USDC")
-                );
-                const trssAmtNum = Number(trssAmountInput) || 0;
-                const resTrss = Number(trssUsdcPeg?.trssReserve ?? 0) / 1e7;
-                const resUsdc = Number(trssUsdcPeg?.quoteReserve ?? 0) / 1e7;
-                const walletUsdc = Number(portfolio?.balances.usdc ?? 0);
-                if (trssAmtNum <= 0 || resTrss <= 0 || resUsdc <= 0) return null;
-
-                if (borrowMode === "borrow") {
-                  const estUsdcOut =
-                    (trssAmtNum * 0.997 * resUsdc) / (resTrss + trssAmtNum * 0.997);
-                  return (
-                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
-                      <span className="text-[#646875]">
-                        Est. USDC via Soroswap (debt tracked in TRSS)
-                      </span>
-                      <span className="font-mono font-semibold text-[#090A0D]">
-                        ~{estUsdcOut.toFixed(2)} USDC
-                      </span>
-                    </div>
-                  );
-                }
-
-                const estUsdcIn =
-                  resTrss > trssAmtNum
-                    ? ((resUsdc * trssAmtNum * 1000) / ((resTrss - trssAmtNum) * 997)) * 1.015
-                    : trssAmtNum * (Number(trssUsdcPeg?.spotPriceUsd) || 1);
-                const shortUsdc = walletUsdc < estUsdcIn;
-                return (
-                  <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                    <span className="text-[#646875]">
-                      Est. USDC needed (Wallet: {walletUsdc.toFixed(2)} USDC)
-                    </span>
-                    <span
-                      className={`font-mono font-semibold ${
-                        shortUsdc ? "text-[#B45309]" : "text-[#090A0D]"
-                      }`}
-                    >
-                      ~{estUsdcIn.toFixed(2)} USDC
-                    </span>
-                  </div>
-                );
-              })()}
-
               {borrowSim && (
                 <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 space-y-3 text-[12.5px]">
                   <div className="flex items-center justify-between">
@@ -622,29 +636,34 @@ export function BorrowTab({
                   </div>
 
                   {borrowAssetChoice === "USDC" && numericTrss > 0 && (
-                    <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-[12px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/[0.06] text-[12px]">
                       <span className="text-[#646875]">
                         {borrowMode === "borrow"
-                          ? "2-Step Route (Mint TRSS -> Swap USDC)"
-                          : "2-Step Route (Swap USDC -> Burn TRSS)"}
+                          ? "Est. USDC via Soroswap (debt tracked in TRSS)"
+                          : `Est. USDC needed (Wallet: ${walletUsdc.toFixed(2)} USDC)`}
                       </span>
-                      <span className="font-mono font-bold text-[#090A0D]">
+                      <span
+                        className={`font-mono font-bold ${
+                          borrowMode === "repay" && walletUsdc + 0.0001 < estUsdcNeeded
+                            ? "text-[#B45309]"
+                            : "text-[#090A0D]"
+                        }`}
+                      >
                         {borrowMode === "borrow"
                           ? `~${estUsdcReceive.toFixed(2)} USDC`
                           : `~${estUsdcNeeded.toFixed(2)} USDC`}
                       </span>
                     </div>
                   )}
-
-                  {borrowSim.exceedsMaxLtv && (
-                    <div className="text-[11.5px] font-medium text-[#DC2626]">
-                      Exceeds {borrowRisk.maxLtvPct}% borrow limit. Lock more shares or lower TRSS
-                      amount.
-                    </div>
-                  )}
                 </div>
               )}
             </>
+          )}
+
+          {borrowMode !== "liquidate" && borrowBlockReason && (
+            <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-[12px] font-medium text-[#B45309]">
+              {borrowBlockReason}
+            </div>
           )}
 
           {borrowMode !== "liquidate" && (
@@ -654,20 +673,26 @@ export function BorrowTab({
                 !walletAddress ||
                 busy ||
                 (borrowMode !== "reserve" && !borrowVaultId) ||
-                (borrowMode === "borrow" && Boolean(borrowSim?.exceedsMaxLtv))
+                Boolean(borrowBlockReason)
               }
               className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
             >
               <span>
-                {borrowMode === "borrow"
-                  ? borrowAssetChoice === "USDC"
-                    ? "Lock, Borrow & Convert to USDC"
-                    : "Lock Collateral & Borrow TRSS"
-                  : borrowMode === "repay"
+                {borrowBlockReason
+                  ? walletXlm < 0.5
+                    ? "Insufficient XLM for Gas"
+                    : borrowMode === "borrow"
+                      ? "Check Collateral & Limit"
+                      : `Insufficient ${borrowMode === "repay" ? borrowAssetChoice : "TRSS"}`
+                  : borrowMode === "borrow"
                     ? borrowAssetChoice === "USDC"
-                      ? "Swap USDC & Repay Debt"
-                      : "Repay & Release Shares"
-                    : `Redeem TRSS for ${reserveOutAsset}`}
+                      ? "Lock, Borrow & Convert to USDC"
+                      : "Lock Collateral & Borrow TRSS"
+                    : borrowMode === "repay"
+                      ? borrowAssetChoice === "USDC"
+                        ? "Swap USDC & Repay Debt"
+                        : "Repay & Release Shares"
+                      : `Redeem TRSS for ${reserveOutAsset}`}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>

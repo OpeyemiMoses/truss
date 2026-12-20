@@ -708,10 +708,55 @@ export function TrussDashboard() {
     }
   }
 
+  const MIN_GAS_RESERVE_XLM = 0.5;
+
+  function checkGasAndBalance(opts?: {
+    asset?: "XLM" | "USDC" | "TRSS";
+    amount?: number;
+  }): string | null {
+    if (!walletAddress) {
+      return "Connect your Freighter wallet first.";
+    }
+    if (!portfolio) {
+      return null;
+    }
+    const walletXlm = Number(portfolio.balances.xlm) || 0;
+    const walletUsdc = Number(portfolio.balances.usdc) || 0;
+    const walletTrss = Number(portfolio.balances.trss) || 0;
+
+    if (walletXlm < MIN_GAS_RESERVE_XLM) {
+      return `Insufficient XLM for Stellar network fees (you have ${walletXlm.toFixed(2)} XLM, need at least ${MIN_GAS_RESERVE_XLM.toFixed(2)} XLM). Click Fund Testnet XLM first.`;
+    }
+    if (opts?.asset && typeof opts.amount === "number" && opts.amount > 0) {
+      if (opts.asset === "XLM") {
+        if (walletXlm < opts.amount) {
+          return `Insufficient XLM balance (need ${opts.amount.toFixed(2)} XLM, you have ${walletXlm.toFixed(2)} XLM).`;
+        }
+        if (walletXlm - opts.amount < MIN_GAS_RESERVE_XLM) {
+          const maxSpendable = Math.max(0, walletXlm - MIN_GAS_RESERVE_XLM);
+          return `Keep at least ${MIN_GAS_RESERVE_XLM.toFixed(2)} XLM for Stellar network fees and reserve (max available: ${maxSpendable.toFixed(2)} XLM).`;
+        }
+      } else if (opts.asset === "USDC") {
+        if (walletUsdc + 0.0001 < opts.amount) {
+          return `Insufficient USDC balance (need ${opts.amount.toFixed(2)} USDC, you have ${walletUsdc.toFixed(2)} USDC). Swap XLM to USDC on the Swap tab first.`;
+        }
+      } else if (opts.asset === "TRSS") {
+        if (walletTrss + 0.0001 < opts.amount) {
+          return `Insufficient TRSS balance (need ${opts.amount.toFixed(2)} TRSS, you have ${walletTrss.toFixed(2)} TRSS). Switch to USDC or swap on the Swap tab first.`;
+        }
+      }
+    }
+    return null;
+  }
+
   async function buildSignSubmitStep(
     payload: Record<string, unknown>,
     stepPrefix: string
   ): Promise<{ explorerUrl: string | null }> {
+    const gasErr = checkGasAndBalance();
+    if (gasErr) {
+      throw new Error(gasErr);
+    }
     if (!walletAddress) {
       throw new Error("Connect your Freighter wallet first.");
     }
@@ -887,6 +932,12 @@ export function TrussDashboard() {
     }
 
     const assetSymbol = vaultAssetChoice[vault.vaultId] ?? "XLM";
+    const balanceErr = checkGasAndBalance({ asset: assetSymbol, amount: amt });
+    if (balanceErr) {
+      setTxState("error");
+      setTxMessage(balanceErr);
+      return;
+    }
     const assetContract =
       assetSymbol === "USDC"
         ? VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
@@ -1561,7 +1612,28 @@ export function TrussDashboard() {
   }
 
   async function handleDirectSwap() {
-    if (!walletAddress || !swapQuote) return;
+    if (!walletAddress) {
+      setTxState("error");
+      setTxMessage("Connect your Freighter wallet first.");
+      return;
+    }
+    if (!swapQuote) {
+      setTxState("error");
+      setTxMessage("Enter a valid amount to load a live Soroswap quote.");
+      return;
+    }
+    const amt = Number(swapAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setTxState("error");
+      setTxMessage("Enter a valid swap amount.");
+      return;
+    }
+    const balErr = checkGasAndBalance({ asset: swapInKey, amount: amt });
+    if (balErr) {
+      setTxState("error");
+      setTxMessage(balErr);
+      return;
+    }
     if (swapOutKey === "USDC" && portfolio?.hasUsdcTrustline === false) {
       setTxState("busy");
       setTxExplorerUrl(null);
@@ -1611,7 +1683,17 @@ export function TrussDashboard() {
     const trssAmt = Number(trssAmountInput);
 
     if (borrowMode === "reserve") {
-      if (!Number.isFinite(trssAmt) || trssAmt <= 0) return;
+      if (!Number.isFinite(trssAmt) || trssAmt <= 0) {
+        setTxState("error");
+        setTxMessage("Enter a valid TRSS amount to redeem.");
+        return;
+      }
+      const reserveBalErr = checkGasAndBalance({ asset: "TRSS", amount: trssAmt });
+      if (reserveBalErr) {
+        setTxState("error");
+        setTxMessage(reserveBalErr);
+        return;
+      }
       if (reserveOutAsset === "USDC" && portfolio?.hasUsdcTrustline === false) {
         setTxState("busy");
         setTxExplorerUrl(null);
@@ -1658,13 +1740,43 @@ export function TrussDashboard() {
       return;
     }
 
-    if (!borrowVaultId || !Number.isFinite(sharesAmt) || !Number.isFinite(trssAmt)) return;
+    if (!borrowVaultId) {
+      setTxState("error");
+      setTxMessage("Select a strategy vault first.");
+      return;
+    }
+    if (!Number.isFinite(sharesAmt) || !Number.isFinite(trssAmt)) {
+      setTxState("error");
+      setTxMessage("Enter valid share and TRSS amounts.");
+      return;
+    }
+    const gasCheckErr = checkGasAndBalance();
+    if (gasCheckErr) {
+      setTxState("error");
+      setTxMessage(gasCheckErr);
+      return;
+    }
     const selectedVault = portfolio?.vaults.find((v) => v.vaultId === borrowVaultId);
 
     if (borrowMode === "borrow") {
       if (sharesAmt <= 0 || trssAmt <= 0) {
         setTxState("error");
         setTxMessage("Enter both shares to lock and TRSS amount to borrow.");
+        return;
+      }
+      const availableUnlocked = Number(selectedVault?.unlockedShares ?? 0);
+      if (sharesAmt > availableUnlocked + 0.0001) {
+        setTxState("error");
+        setTxMessage(
+          `Insufficient free shares to lock (need ${sharesAmt.toFixed(4)}, you have ${availableUnlocked.toFixed(4)} free shares).`
+        );
+        return;
+      }
+      if (borrowSim?.exceedsMaxLtv) {
+        setTxState("error");
+        setTxMessage(
+          `Requested ${trssAmt.toFixed(2)} TRSS exceeds the ${borrowRisk.maxLtvPct}% Max LTV limit (max safe borrow: ${borrowSim.maxBorrowTrss.toFixed(2)} TRSS).`
+        );
         return;
       }
       const maxUnlockedRaw = BigInt(selectedVault?.unlockedSharesRaw ?? "0");
@@ -1743,9 +1855,39 @@ export function TrussDashboard() {
         setTxMessage("Enter both TRSS to repay and shares to unlock.");
         return;
       }
+      const availableLocked = Number(selectedVault?.lockedShares ?? 0);
+      const currentDebt = Number(selectedVault?.debtTrss ?? 0);
+      if (currentDebt <= 0 && availableLocked <= 0) {
+        setTxState("error");
+        setTxMessage("This strategy vault has no active TRSS debt or locked collateral.");
+        return;
+      }
+      if (sharesAmt > availableLocked + 0.0001) {
+        setTxState("error");
+        setTxMessage(
+          `Cannot unlock ${sharesAmt.toFixed(4)} shares (only ${availableLocked.toFixed(4)} shares are locked).`
+        );
+        return;
+      }
+      if (sharesAmt >= availableLocked - 0.0001 && trssAmt < currentDebt - 0.01) {
+        setTxState("error");
+        setTxMessage(
+          `Repay your full ${currentDebt.toFixed(2)} TRSS debt to unlock all locked shares, or unlock fewer shares.`
+        );
+        return;
+      }
       const maxLockedRaw = BigInt(selectedVault?.lockedSharesRaw ?? "0");
       const debtRaw = BigInt(selectedVault?.debtTrssRaw ?? "0");
       const walletTrssRaw = BigInt(portfolio?.balances.trssRaw ?? "0");
+
+      if (borrowAssetChoice === "TRSS") {
+        const trssBalErr = checkGasAndBalance({ asset: "TRSS", amount: trssAmt });
+        if (trssBalErr) {
+          setTxState("error");
+          setTxMessage(trssBalErr);
+          return;
+        }
+      }
 
       let releaseRaw = BigInt(Math.floor(sharesAmt * 1e7));
       if (

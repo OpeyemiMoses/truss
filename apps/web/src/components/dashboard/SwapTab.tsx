@@ -49,6 +49,31 @@ export function SwapTab({
   onDirectSwap,
   onConnectWallet,
 }: SwapTabProps) {
+  const walletXlm = Number(portfolio?.balances.xlm ?? 0);
+  const walletUsdc = Number(portfolio?.balances.usdc ?? 0);
+  const walletTrss = Number(portfolio?.balances.trss ?? 0);
+  const swapNum = Number(swapAmount) || 0;
+  const swapBlockReason: string | null = (() => {
+    if (!walletAddress || !portfolio) return null;
+    if (walletXlm < 0.5) {
+      return `Insufficient XLM for gas fees (${walletXlm.toFixed(2)} XLM, need >= 0.50 XLM).`;
+    }
+    if (swapNum <= 0) return null;
+    if (swapInKey === "XLM") {
+      if (swapNum > walletXlm) {
+        return `Insufficient XLM balance (have ${walletXlm.toFixed(2)} XLM).`;
+      }
+      if (walletXlm - swapNum < 0.5) {
+        return `Keep at least 0.50 XLM for Stellar network fees.`;
+      }
+    } else if (swapInKey === "USDC" && swapNum > walletUsdc + 0.0001) {
+      return `Insufficient USDC balance (have ${walletUsdc.toFixed(2)} USDC).`;
+    } else if (swapInKey === "TRSS" && swapNum > walletTrss + 0.0001) {
+      return `Insufficient TRSS balance (have ${walletTrss.toFixed(2)} TRSS).`;
+    }
+    return null;
+  })();
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
       <div className="lg:col-span-6">
@@ -181,12 +206,18 @@ export function SwapTab({
             </div>
           )}
 
+          {swapBlockReason && (
+            <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-[12px] font-medium text-[#B45309]">
+              {swapBlockReason}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={walletAddress ? onDirectSwap : onConnectWallet}
             disabled={
               walletAddress
-                ? !swapQuote || quotingSwap || busy || swapInKey === swapOutKey
+                ? !swapQuote || quotingSwap || busy || swapInKey === swapOutKey || Boolean(swapBlockReason)
                 : false
             }
             className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-5 py-3 text-[13.5px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
@@ -197,9 +228,13 @@ export function SwapTab({
                 ? "Connect Wallet to Swap"
                 : swapInKey === swapOutKey
                   ? "Select two different assets"
-                  : !swapQuote
-                    ? "Enter amount to quote"
-                    : `Swap ${swapAmount} ${swapInKey} for ${swapOutKey}`}
+                  : swapBlockReason
+                    ? swapInKey === "XLM" && walletXlm < 0.5
+                      ? "Insufficient XLM for Gas"
+                      : `Insufficient ${swapInKey} Balance`
+                    : !swapQuote
+                      ? "Enter amount to quote"
+                      : `Swap ${swapAmount} ${swapInKey} for ${swapOutKey}`}
             </span>
           </button>
         </div>

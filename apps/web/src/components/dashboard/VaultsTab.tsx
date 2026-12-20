@@ -542,46 +542,80 @@ export function VaultsTab({
                       </div>
                     )}
 
-                    {needsDepositConversion ? (
-                      <div className="grid grid-cols-2 gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => onDepositStep1(v)}
-                          disabled={busy}
-                          className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all disabled:opacity-45 ${
-                            step2DepositReady
-                              ? "bg-[#F4F5F8] text-[#646875] border border-black/[0.08] hover:text-[#090A0D]"
-                              : "bg-[#090A0D] text-white hover:bg-[#1E2028]"
-                          }`}
-                        >
-                          {step2DepositReady && <Check className="w-3.5 h-3.5 text-[#16A34A]" />}
-                          <span>1. Convert &amp; Deposit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDepositStep2(v)}
-                          disabled={!step2DepositReady || busy}
-                          className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all ${
-                            step2DepositReady
-                              ? "bg-[#090A0D] text-white hover:bg-[#1E2028]"
-                              : "bg-[#E6E8EE] text-[#8E93A2] cursor-not-allowed"
-                          }`}
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>2. Deploy to Venues</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onDepositStep1(v)}
-                        disabled={busy}
-                        className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>Deposit &amp; Deploy {selectedAsset}</span>
-                      </button>
-                    )}
+                    {(() => {
+                      const walletXlmBal = Number(portfolio?.balances.xlm ?? 0);
+                      const depAmt = Number(depositVaultId === v.vaultId ? depositAmountXlm : "50") || 0;
+                      let depositWarn: string | null = null;
+                      if (portfolio) {
+                        if (walletXlmBal < 0.5) {
+                          depositWarn = `Insufficient XLM for network fees (${walletXlmBal.toFixed(2)} XLM, need >= 0.50 XLM). Click Fund Testnet XLM first.`;
+                        } else if (depAmt > 0 && selectedAsset === "XLM") {
+                          if (depAmt > walletXlmBal) {
+                            depositWarn = `Insufficient XLM balance (have ${walletXlmBal.toFixed(2)} XLM).`;
+                          } else if (walletXlmBal - depAmt < 0.5) {
+                            depositWarn = `Keep at least 0.50 XLM for Stellar network fees (max: ${Math.max(0, walletXlmBal - 0.5).toFixed(2)} XLM).`;
+                          }
+                        } else if (depAmt > 0 && selectedAsset === "USDC" && depAmt > walletAssetBalance + 0.0001) {
+                          depositWarn = `Insufficient USDC balance (have ${walletAssetBalance.toFixed(2)} USDC). Swap XLM to USDC on the Swap tab first.`;
+                        }
+                      }
+                      const blocked = Boolean(depositWarn);
+                      return (
+                        <>
+                          {depositWarn && (
+                            <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-[12px] font-medium text-[#B45309]">
+                              {depositWarn}
+                            </div>
+                          )}
+                          {needsDepositConversion ? (
+                            <div className="grid grid-cols-2 gap-3 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => onDepositStep1(v)}
+                                disabled={busy || blocked}
+                                className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all disabled:opacity-45 ${
+                                  step2DepositReady
+                                    ? "bg-[#F4F5F8] text-[#646875] border border-black/[0.08] hover:text-[#090A0D]"
+                                    : "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                }`}
+                              >
+                                {step2DepositReady && <Check className="w-3.5 h-3.5 text-[#16A34A]" />}
+                                <span>1. Convert &amp; Deposit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDepositStep2(v)}
+                                disabled={!step2DepositReady || busy || walletXlmBal < 0.5}
+                                className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all ${
+                                  step2DepositReady && walletXlmBal >= 0.5
+                                    ? "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                    : "bg-[#E6E8EE] text-[#8E93A2] cursor-not-allowed"
+                                }`}
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                <span>2. Deploy to Venues</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onDepositStep1(v)}
+                              disabled={busy || blocked}
+                              className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-45"
+                            >
+                              <Plus className="w-4 h-4" />
+                              <span>
+                                {blocked
+                                  ? walletXlmBal < 0.5
+                                    ? "Insufficient XLM for Gas"
+                                    : `Insufficient ${selectedAsset} Balance`
+                                  : `Deposit & Deploy ${selectedAsset}`}
+                              </span>
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -638,46 +672,69 @@ export function VaultsTab({
                       </div>
                     </div>
 
-                    {needsWithdrawConversion ? (
-                      <div className="grid grid-cols-2 gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => onWithdrawStep1(v)}
-                          disabled={Number(v.unlockedShares) <= 0 || busy}
-                          className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all disabled:opacity-40 ${
-                            step2WithdrawReady
-                              ? "bg-[#F4F5F8] text-[#646875] border border-black/[0.08] hover:text-[#090A0D]"
-                              : "bg-[#090A0D] text-white hover:bg-[#1E2028]"
-                          }`}
-                        >
-                          {step2WithdrawReady && <Check className="w-3.5 h-3.5 text-[#16A34A]" />}
-                          <span>1. Unwind &amp; Convert</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRedeem(v)}
-                          disabled={!step2WithdrawReady || Number(v.unlockedShares) <= 0 || busy}
-                          className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all ${
-                            step2WithdrawReady
-                              ? "bg-[#090A0D] text-white hover:bg-[#1E2028]"
-                              : "bg-[#E6E8EE] text-[#8E93A2] cursor-not-allowed"
-                          }`}
-                        >
-                          <span>2. Withdraw {selectedAsset}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onRedeem(v)}
-                        disabled={Number(v.unlockedShares) <= 0 || busy}
-                        className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        <span>Withdraw to {selectedAsset}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    )}
+                    {(() => {
+                      const walletXlmBal = Number(portfolio?.balances.xlm ?? 0);
+                      const reqShares = Number(redeemSharesInput) || 0;
+                      const freeShares = Number(v.unlockedShares) || 0;
+                      let withdrawWarn: string | null = null;
+                      if (portfolio && walletXlmBal < 0.5) {
+                        withdrawWarn = `Insufficient XLM for network fees (${walletXlmBal.toFixed(2)} XLM, need >= 0.50 XLM).`;
+                      } else if (freeShares <= 0 && Number(v.lockedShares) > 0) {
+                        withdrawWarn = `All ${v.lockedShares} shares are locked as TRSS collateral. Repay debt on Borrow first.`;
+                      } else if (reqShares > freeShares + 0.0001) {
+                        withdrawWarn = `Exceeds your ${v.unlockedShares} free shares.`;
+                      }
+                      const blocked = Boolean(withdrawWarn) || freeShares <= 0;
+                      return (
+                        <>
+                          {withdrawWarn && (
+                            <div className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-[12px] font-medium text-[#B45309]">
+                              {withdrawWarn}
+                            </div>
+                          )}
+                          {needsWithdrawConversion ? (
+                            <div className="grid grid-cols-2 gap-3 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => onWithdrawStep1(v)}
+                                disabled={blocked || busy}
+                                className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all disabled:opacity-40 ${
+                                  step2WithdrawReady
+                                    ? "bg-[#F4F5F8] text-[#646875] border border-black/[0.08] hover:text-[#090A0D]"
+                                    : "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                }`}
+                              >
+                                {step2WithdrawReady && <Check className="w-3.5 h-3.5 text-[#16A34A]" />}
+                                <span>1. Unwind &amp; Convert</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRedeem(v)}
+                                disabled={!step2WithdrawReady || blocked || busy}
+                                className={`truss-btn-primary inline-flex items-center justify-center gap-2 px-4 py-3 text-[13px] font-semibold transition-all ${
+                                  step2WithdrawReady && !blocked
+                                    ? "bg-[#090A0D] text-white hover:bg-[#1E2028]"
+                                    : "bg-[#E6E8EE] text-[#8E93A2] cursor-not-allowed"
+                                }`}
+                              >
+                                <span>2. Withdraw {selectedAsset}</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onRedeem(v)}
+                              disabled={blocked || busy}
+                              className="truss-btn-primary w-full inline-flex items-center justify-center gap-2 bg-[#090A0D] px-4 py-3 text-[13px] font-semibold text-white hover:bg-[#1E2028] disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <span>Withdraw to {selectedAsset}</span>
+                              <ArrowRight className="w-4 h-4" />
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
 
