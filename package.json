@@ -4,6 +4,7 @@
   "private": true,
   "description": "Stellar-native personal yield strategy vaults and TRSS collateral-backed liquidity protocol on Soroban",
   "scripts": {
+    "demo": "pnpm --filter @truss/schemas --filter @truss/stellar build && pnpm --filter @truss/web dev",
     "dev:web": "pnpm --filter @truss/web dev",
     "dev:backend": "pnpm --filter @truss/backend dev",
     "build": "pnpm -r build",

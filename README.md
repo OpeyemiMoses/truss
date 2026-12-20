@@ -26,6 +26,7 @@ This guide is structured for fast, independent evaluation by hackathon judges an
 ### Project Summary
 
 - **What TRUSS does:** Deploys isolated personal Soroban vaults (`truss_strategy_vault`) via `truss_factory` that auto-convert a single `XLM` or `USDC` deposit across six live Blend v2 (`XLM`, `USDC`, `wETH`, `wBTC`) and DeFindex (`XLM`, `USDC`) yield venues, lets owners borrow and repay liquidity in **`TRSS` or `USDC`** via `trss_cdp` while yield keeps accruing, and allows owners to delegate expiring, non-custodial rebalancing rights to AI coding agents (Claude Code, Codex, Cursor, Antigravity) over **MCP**.
+- **Who it is for:** Stellar DeFi holders who want diversified multi-venue yield from a single deposit without manual trustlines, borrowers who need liquid `TRSS` or `USDC` without selling earning positions, DAO treasuries/curators sharing risk-scored strategy blueprints, and developers connecting autonomous AI agents (`MCP` / `x402`) without exposing wallet custody.
 - **The problem it solves:** Stellar DeFi users face four friction points: (1) splitting capital across multiple pools requires manual swaps and classic trustlines for every wrapped asset, (2) accessing liquid dollars forces selling yield-bearing positions, (3) raw headline APYs hide utilization squeeze and oracle deviation risks, and (4) letting AI agents manage DeFi portfolios normally requires handing over private keys with full custody risk.
 - **Core innovation:** Combines atomic in-vault multi-asset routing, factory-verified collateralized borrowing (with `TRSS` credit under the hood and optional `USDC` delivery/repayment at the edge), on-chain Reflector Spot vs. 30-minute TWAP consensus checks, and a **Soroban-enforced scoped `Operator` role** (`set_operator` / `revoke_operator`) paired with `/api/mcp` and `/api/x402/intel` so agents can optimize and rebalance vaults while being mathematically blocked on-chain from withdrawing, transferring shares, or borrowing.
 - **Why it matters:** Composes Stellar's flagship 2026 primitives (Protocol 30 Soroban, Blend v2, DeFindex, Soroswap, Reflector SEP-40, MCP, and `x402` machine payments) into a single, genuinely useful self-custodial DeFi product.
@@ -324,41 +325,37 @@ truss/
 
 ---
 
-## Getting Started
+## How to Run
 
-### Prerequisites
+### Live Demo (No Setup Needed)
 
-- **Node.js 20+** and **pnpm 9+**
-- **Freighter** browser wallet switched to **Stellar Testnet** (optional for read-only / MCP / `x402` evaluation, required for signing live transactions)
-- **Optional (only for compiling or testing Rust contracts):** Rust toolchain with `wasm32v1-none` target (`rustup target add wasm32v1-none`) and Stellar CLI v30+
+Open [https://truss-bice.vercel.app](https://truss-bice.vercel.app) (or [https://truss-bice.vercel.app/app](https://truss-bice.vercel.app/app)) directly in your browser. All live Stellar Testnet markets, MCP tools (`/api/mcp`), and `x402` endpoints (`/api/x402/intel`) are deployed and ready.
 
-### 1. Installation & Environment
+### Run Locally (One Command)
 
-No private keys or paid API keys are required. All defaults target public Stellar Testnet endpoints:
+**Prerequisites:** Node.js 20+ and `pnpm` 9+ (optional: Rust + `wasm32v1-none` + Stellar CLI v30+ only if compiling or testing Soroban contracts).
+
+**Environment variables (no secrets required):** All defaults target public Stellar Testnet endpoints (`NEXT_PUBLIC_STELLAR_NETWORK=TESTNET`, `NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"`, `NEXT_PUBLIC_STELLAR_RPC_URL="https://soroban-testnet.stellar.org"`). See [`.env.example`](.env.example).
 
 ```bash
 git clone https://github.com/OpeyemiMoses/truss.git
 cd truss
 pnpm install
 cp .env.example .env
+
+# One command to build shared Stellar packages and start the demo on http://localhost:3000
+pnpm demo
 ```
 
-Optional environment variable for autonomous server-side MCP operator execution (only used for vaults where the owner explicitly delegated that key on-chain via `set_operator`):
+Open `http://localhost:3000` (landing page), `http://localhost:3000/app` (dashboard), `http://localhost:3000/docs` (docs), or connect your MCP agent to `http://localhost:3000/api/mcp`.
+
+Optional environment variable (only needed if you want the server to auto-sign scoped operator transactions on behalf of vaults that explicitly delegated it via `set_operator`):
 
 ```bash
 TRUSS_MCP_OPERATOR_SECRET=S... # Optional dedicated low-privilege Testnet operator keypair
 ```
 
-### 2. Build Shared Packages & Start the Web App
-
-```bash
-pnpm --filter @truss/schemas --filter @truss/stellar build
-pnpm dev:web
-```
-
-Open `http://localhost:3000` (landing page), `http://localhost:3000/app` (dashboard), `http://localhost:3000/docs` (docs), or connect your MCP agent to `http://localhost:3000/api/mcp`.
-
-### 3. Optional: Backend Indexer & Rust Contract Builds
+### Optional: Backend Indexer & Soroban Contract Builds
 
 ```bash
 pnpm dev:backend
