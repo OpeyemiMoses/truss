@@ -1,6 +1,8 @@
 import {
   Address,
+  Asset,
   Contract,
+  Operation,
   Transaction,
   TransactionBuilder,
   nativeToScVal,
@@ -14,6 +16,7 @@ import {
   DEPLOYED_TRUSS_TESTNET_CONTRACTS,
   STELLAR_TESTNET_PASSPHRASE,
   VERIFIED_TESTNET_PROTOCOLS,
+  VERIFIED_TESTNET_TOKENS,
 } from "./constants.js";
 import { assertTestnetRpc, buildTestnetExplorerTxUrl } from "./guard.js";
 
@@ -185,6 +188,10 @@ export type TrussTxAction =
       amountIn: string;
       amountOutMin: string;
       deadlineSecondsFromNow?: number;
+    }
+  | {
+      type: "add_usdc_trustline";
+      sourceAddress: string;
     }
   | {
       type: "cdp_lock_and_borrow";
@@ -523,6 +530,14 @@ function buildOperationForAction(action: TrussTxAction, latestLedger = 0): xdr.O
       );
     }
 
+    case "add_usdc_trustline": {
+      const issuer = VERIFIED_TESTNET_TOKENS.BLEND_USDC.issuer;
+      if (!issuer) throw new Error("Missing BLEND_USDC issuer");
+      return Operation.changeTrust({
+        asset: new Asset("USDC", issuer),
+      });
+    }
+
     case "admin_set_paused":
       return new Contract(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCore).call(
         "set_paused",
@@ -557,6 +572,19 @@ export async function buildSimulatedTestnetTx(
     .addOperation(op)
     .setTimeout(180)
     .build();
+
+  // Classic operations (like ChangeTrust) do not use Soroban simulation.
+  if (action.type === "add_usdc_trustline") {
+    return {
+      action: action.type,
+      network: "TESTNET",
+      networkPassphrase: STELLAR_TESTNET_PASSPHRASE,
+      unsignedXdr: tx.toXDR(),
+      estimatedFeeStroops: tx.fee,
+      simulatedReturnValue: { trustline: "USDC" },
+      builtAt: new Date().toISOString(),
+    };
+  }
 
   const sim = await server.simulateTransaction(tx);
   if ("error" in sim && sim.error) {

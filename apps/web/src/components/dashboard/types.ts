@@ -89,6 +89,7 @@ export interface UserActivityItem {
 export interface WalletPortfolioResponse {
   address: string;
   funded: boolean;
+  hasUsdcTrustline?: boolean;
   balances: { xlm: string; usdc: string; trss: string; trssRaw?: string };
   prices?: { xlmUsd: number; usdcUsd: number; ethUsd?: number; btcUsd?: number };
   riskParams?: {

@@ -50,6 +50,14 @@ export function formatFriendlyError(raw: unknown, actionHint?: string): string {
   const codeMatch = msg.match(/Error\(Contract,\s*#(\d+)\)/);
   if (codeMatch) {
     const code = Number(codeMatch[1]);
+    if (
+      code === 13 &&
+      (actionHint === "soroswap_direct_swap" ||
+        actionHint === "cdp_redeem_from_reserve" ||
+        /soroswap_direct_swap/i.test(msg))
+    ) {
+      return "Enable a USDC trustline in your wallet or verify your input token balance before swapping.";
+    }
     const isCdpAction =
       actionHint?.startsWith("cdp_") || /cdp_|lock_and_borrow|repay_and_release|redeem_from_reserve/i.test(msg);
     const table = isCdpAction ? CDP_ERROR_MESSAGES : VAULT_ERROR_MESSAGES;

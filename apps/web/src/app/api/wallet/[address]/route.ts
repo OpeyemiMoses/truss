@@ -172,6 +172,7 @@ export async function GET(
     const funded = Boolean(acctRes && acctRes.ok);
     let fallbackXlm = "0.00";
     let fallbackUsdc = "0.00";
+    let hasUsdcTrustline = false;
 
     if (acctRes && acctRes.ok) {
       const acctJson = (await acctRes.json()) as {
@@ -190,6 +191,9 @@ export async function GET(
           (bal.asset_issuer === VERIFIED_TESTNET_TOKENS.BLEND_USDC.issuer ||
             bal.asset_issuer === VERIFIED_TESTNET_TOKENS.CIRCLE_USDC.issuer)
         ) {
+          if (bal.asset_issuer === VERIFIED_TESTNET_TOKENS.BLEND_USDC.issuer) {
+            hasUsdcTrustline = true;
+          }
           fallbackUsdc = (Number(fallbackUsdc) + Number(bal.balance)).toFixed(2);
         }
       }
@@ -434,6 +438,7 @@ export async function GET(
     return NextResponse.json({
       address,
       funded,
+      hasUsdcTrustline,
       partial: funded && portfolio === null,
       balances: {
         xlm,

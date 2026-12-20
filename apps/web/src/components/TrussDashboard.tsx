@@ -1198,6 +1198,38 @@ export function TrussDashboard() {
         ? VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId
         : VERIFIED_TESTNET_TOKENS.XLM.contractId;
 
+    if (outSymbol === "USDC" && portfolio?.hasUsdcTrustline === false) {
+      setTxState("busy");
+      setTxExplorerUrl(null);
+      setWalletError(null);
+      try {
+        await buildSignSubmitStep(
+          { type: "add_usdc_trustline", sourceAddress: walletAddress },
+          "Enabling USDC trustline: "
+        );
+        const redRes = await buildSignSubmitStep(
+          {
+            type: "vault_redeem",
+            sourceAddress: walletAddress,
+            vaultId: vault.vaultId,
+            shares: BigInt(Math.round(shares * 1e7)).toString(),
+            outAsset,
+            minAmountOut: "1",
+          },
+          "Withdrawing to USDC: "
+        );
+        setTxState("confirmed");
+        setTxMessage(`Withdrew ${shares} shares to USDC.`);
+        setTxExplorerUrl(redRes.explorerUrl);
+        setExitPreparedVaultIds((prev) => ({ ...prev, [vault.vaultId]: false }));
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      } catch (err) {
+        setTxState("error");
+        setTxMessage(formatFriendlyError(err, "vault_redeem"));
+      }
+      return;
+    }
+
     await executeWalletAction(
       {
         type: "vault_redeem",
@@ -1508,6 +1540,35 @@ export function TrussDashboard() {
 
   async function handleDirectSwap() {
     if (!walletAddress || !swapQuote) return;
+    if (swapOutKey === "USDC" && portfolio?.hasUsdcTrustline === false) {
+      setTxState("busy");
+      setTxExplorerUrl(null);
+      setWalletError(null);
+      try {
+        await buildSignSubmitStep(
+          { type: "add_usdc_trustline", sourceAddress: walletAddress },
+          "Step 1/2 (Enable USDC Trustline): "
+        );
+        const swapRes = await buildSignSubmitStep(
+          {
+            type: "soroswap_direct_swap",
+            sourceAddress: walletAddress,
+            path: swapQuote.path,
+            amountIn: swapQuote.amountIn,
+            amountOutMin: swapQuote.minAmountOut,
+          },
+          `Step 2/2 (Swap ${swapInKey} to USDC): `
+        );
+        setTxState("confirmed");
+        setTxMessage(`Swapped ${swapAmount} ${swapInKey} to ${swapOutKey} on Stellar.`);
+        setTxExplorerUrl(swapRes.explorerUrl);
+        await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+      } catch (err) {
+        setTxState("error");
+        setTxMessage(formatFriendlyError(err, "soroswap_direct_swap"));
+      }
+      return;
+    }
     await executeWalletAction(
       {
         type: "soroswap_direct_swap",
@@ -1529,6 +1590,35 @@ export function TrussDashboard() {
 
     if (borrowMode === "reserve") {
       if (!Number.isFinite(trssAmt) || trssAmt <= 0) return;
+      if (reserveOutAsset === "USDC" && portfolio?.hasUsdcTrustline === false) {
+        setTxState("busy");
+        setTxExplorerUrl(null);
+        setWalletError(null);
+        try {
+          await buildSignSubmitStep(
+            { type: "add_usdc_trustline", sourceAddress: walletAddress },
+            "Step 1/2 (Enable USDC Trustline): "
+          );
+          const redRes = await buildSignSubmitStep(
+            {
+              type: "cdp_redeem_from_reserve",
+              sourceAddress: walletAddress,
+              trssAmount: BigInt(Math.round(trssAmt * 1e7)).toString(),
+              outAsset: VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+              minAmountOut: "1",
+            },
+            "Step 2/2 (Redeem TRSS for USDC): "
+          );
+          setTxState("confirmed");
+          setTxMessage(`Redeemed ${trssAmt} TRSS for USDC from the stability reserve.`);
+          setTxExplorerUrl(redRes.explorerUrl);
+          await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
+        } catch (err) {
+          setTxState("error");
+          setTxMessage(formatFriendlyError(err, "cdp_redeem_from_reserve"));
+        }
+        return;
+      }
       await executeWalletAction(
         {
           type: "cdp_redeem_from_reserve",
@@ -1573,6 +1663,12 @@ export function TrussDashboard() {
         setTxExplorerUrl(null);
         setWalletError(null);
         try {
+          if (portfolio?.hasUsdcTrustline === false) {
+            await buildSignSubmitStep(
+              { type: "add_usdc_trustline", sourceAddress: walletAddress },
+              "Enabling USDC trustline: "
+            );
+          }
           const borrowRaw = BigInt(Math.round(trssAmt * 1e7));
           await buildSignSubmitStep(
             {
