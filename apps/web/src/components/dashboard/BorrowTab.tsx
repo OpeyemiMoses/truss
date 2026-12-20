@@ -475,6 +475,52 @@ export function BorrowTab({
                 </div>
               </div>
 
+              {borrowAssetChoice === "USDC" && (() => {
+                const trssUsdcPeg = (marketData?.trssProtocol?.pegMarkets ?? []).find((m) =>
+                  m.quoteSymbol.includes("USDC")
+                );
+                const trssAmtNum = Number(trssAmountInput) || 0;
+                const resTrss = Number(trssUsdcPeg?.trssReserve ?? 0) / 1e7;
+                const resUsdc = Number(trssUsdcPeg?.quoteReserve ?? 0) / 1e7;
+                const walletUsdc = Number(portfolio?.balances.usdc ?? 0);
+                if (trssAmtNum <= 0 || resTrss <= 0 || resUsdc <= 0) return null;
+
+                if (borrowMode === "borrow") {
+                  const estUsdcOut =
+                    (trssAmtNum * 0.997 * resUsdc) / (resTrss + trssAmtNum * 0.997);
+                  return (
+                    <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
+                      <span className="text-[#646875]">
+                        Est. USDC via Soroswap (debt tracked in TRSS)
+                      </span>
+                      <span className="font-mono font-semibold text-[#090A0D]">
+                        ~{estUsdcOut.toFixed(2)} USDC
+                      </span>
+                    </div>
+                  );
+                }
+
+                const estUsdcIn =
+                  resTrss > trssAmtNum
+                    ? ((resUsdc * trssAmtNum * 1000) / ((resTrss - trssAmtNum) * 997)) * 1.015
+                    : trssAmtNum * (Number(trssUsdcPeg?.spotPriceUsd) || 1);
+                const shortUsdc = walletUsdc < estUsdcIn;
+                return (
+                  <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <span className="text-[#646875]">
+                      Est. USDC needed (Wallet: {walletUsdc.toFixed(2)} USDC)
+                    </span>
+                    <span
+                      className={`font-mono font-semibold ${
+                        shortUsdc ? "text-[#B45309]" : "text-[#090A0D]"
+                      }`}
+                    >
+                      ~{estUsdcIn.toFixed(2)} USDC
+                    </span>
+                  </div>
+                );
+              })()}
+
               {borrowSim && (
                 <div className="rounded-xl bg-[#F8F9FB] border border-black/[0.06] p-4 space-y-3 text-[12.5px]">
                   <div className="flex items-center justify-between">

@@ -51,12 +51,18 @@ export function formatFriendlyError(raw: unknown, actionHint?: string): string {
   if (codeMatch) {
     const code = Number(codeMatch[1]);
     if (
-      code === 13 &&
-      (actionHint === "soroswap_direct_swap" ||
-        actionHint === "cdp_redeem_from_reserve" ||
-        /soroswap_direct_swap/i.test(msg))
+      actionHint === "soroswap_direct_swap" ||
+      /soroswap_direct_swap/i.test(msg)
     ) {
-      return "Enable a USDC trustline in your wallet or verify your input token balance before swapping.";
+      if (code === 10) {
+        return "Insufficient token balance in your wallet for this swap.";
+      }
+      if (code === 13) {
+        return "Enable a USDC trustline in your wallet or verify your input token balance before swapping.";
+      }
+    }
+    if (code === 13 && actionHint === "cdp_redeem_from_reserve") {
+      return "Enable a USDC trustline in your wallet before redeeming USDC.";
     }
     const isCdpAction =
       actionHint?.startsWith("cdp_") || /cdp_|lock_and_borrow|repay_and_release|redeem_from_reserve/i.test(msg);
