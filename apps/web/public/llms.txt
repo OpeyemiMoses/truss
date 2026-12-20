@@ -3,6 +3,7 @@
 
 ## Quick Links
 - Live Web App: https://truss-bice.vercel.app
+- Demo Video: https://youtu.be/0S-mmTPdZmo
 - Interactive App: https://truss-bice.vercel.app/app
 - Documentation Hub: https://truss-bice.vercel.app/docs
 - User Guide: https://truss-bice.vercel.app/guide

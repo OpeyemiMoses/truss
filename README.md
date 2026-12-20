@@ -10,6 +10,7 @@ TRUSS unifies fragmented Stellar DeFi lending pools and auto-compounding vaults 
 | **Status** | Live Stellar Testnet MVP (Protocol 30 "Bell") |
 | **Network** | Stellar Testnet (`Test SDF Network ; September 2015`) |
 | **Live Web App** | [https://truss-bice.vercel.app](https://truss-bice.vercel.app) (Landing) / [https://truss-bice.vercel.app/app](https://truss-bice.vercel.app/app) (Dashboard) |
+| **Demo Video** | [https://youtu.be/0S-mmTPdZmo](https://youtu.be/0S-mmTPdZmo) (Live End-to-End Stellar Testnet Walkthrough) |
 | **Documentation Hub** | [https://truss-bice.vercel.app/docs](https://truss-bice.vercel.app/docs) (Architecture, Contracts, Risk Guards, MCP & x402, Manifest) |
 | **User Guide** | [https://truss-bice.vercel.app/guide](https://truss-bice.vercel.app/guide) (Step-by-step Walkthrough & FAQ) |
 | **Hosted MCP Server** | `GET` / `POST` [https://truss-bice.vercel.app/api/mcp](https://truss-bice.vercel.app/api/mcp) (Streamable HTTP JSON-RPC 2.0, 7 tools) |
