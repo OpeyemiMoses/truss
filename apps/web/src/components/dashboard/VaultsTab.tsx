@@ -751,15 +751,18 @@ export function VaultsTab({
                             </span>
                             {isVenueUndeployed ? (
                               <span className="text-[#A16207] font-semibold">
-                                {p.weightPct}% · Not deployed
+                                $0.00 · {p.weightPct}% · Not deployed
                               </span>
                             ) : (
                               <span className="text-[#646875]">
+                                <span className="font-bold text-[#090A0D]">${p.deployedUsd}</span>
+                                {" · "}
+                                {p.deployed} {p.asset}
+                                {" · "}
                                 {p.weightPct}%
                                 {Math.abs(p.driftPct) >= 3 && Number(v.earningUsd) > 0.05
                                   ? ` (now ${p.actualPct}%)`
-                                  : ""}{" "}
-                                · {p.deployed}
+                                  : ""}
                               </span>
                             )}
                             {!isVenueUndeployed && (
