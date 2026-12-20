@@ -83,6 +83,11 @@ Active `truss_strategy_vault` WASM hash on `truss_factory`: `373a359c9b2063f1d17
 | Action | Verification Details | Stellar Expert Receipt |
 |---|---|---|
 | Factory Vault WASM Upgrade | Upgraded `truss_factory` to scoped non-custodial `Operator` vault WASM | [`f2f568f1...`](https://stellar.expert/explorer/testnet/tx/f2f568f1d4a9ff3ff696576d9ae1dcf6695e568142428cf0f915969b07f54111) |
+| Delegate Scoped AI Operator | Owner authorized expiring MCP operator on vault `CAXSDK...Y66P` (`set_operator`) | [`bbe1dbe3...`](https://stellar.expert/explorer/testnet/tx/bbe1dbe35fa173bd49a7fd7ade3326c71a190106ddbe6fd08a21f29aa43091f7) |
+| MCP Scoped Operator Deploy | Delegated AI agent deployed idle funds via `/api/mcp` without owner signature (`vault_redeem` hard-blocked) | [`0c55d297...`](https://stellar.expert/explorer/testnet/tx/0c55d297f533bca91fcd1c285ad4d9e68e963644b12efceeadc2552bdd163fa7) |
+| Revoke AI Operator | Owner killed operator access in 1 click (`revoke_operator`); subsequent operator call rejected | [`148828e2...`](https://stellar.expert/explorer/testnet/tx/148828e262ecd8f38fd8f8d6bf40229fefdd19f31ab35a68244dce04d9f45730) |
+| Borrow & Receive `USDC` | Auto-enabled USDC trustline, borrowed `1.00 TRSS`, and converted directly to `USDC` | [`2f5f7c23...`](https://stellar.expert/explorer/testnet/tx/2f5f7c234fc23c6cda2cc47df8d7022d8f3403676112786579f18cd127bbfd1b) |
+| Repay with `USDC` & Unlock | Swapped `USDC -> TRSS`, burned full debt, and released 100% of locked shares | [`49c14597...`](https://stellar.expert/explorer/testnet/tx/49c14597df534d81f59c85d4d85557a26d23a345d0669c424c12cd6f2ae95275) |
 | Create 6-Venue Strategy Vault | Deployed isolated personal vault spanning all 6 Blend + DeFindex markets | [`3ec0e639...`](https://stellar.expert/explorer/testnet/tx/3ec0e639a4ce16ada8064d683fd90d91ab46011e587eab650af199f4d786d637) |
 | 1-Tap `deposit_and_convert` | Single `30 XLM` deposit auto-swapped into `USDC`, `wETH`, and `wBTC` inside vault | [`27c7460a...`](https://stellar.expert/explorer/testnet/tx/27c7460aa380dde8c640f81d70b01baac7aa05fd81bb081c6355ab8e16a0dfb5) |
 | 1-Tx `deploy_all_idle` | Deployed all 6 venues across Blend v2 and DeFindex in one atomic transaction | [`961e68fc...`](https://stellar.expert/explorer/testnet/tx/961e68fc90f5835a1ffc30290d2b156d13c815fa758a586afafc1504d48732cc) |

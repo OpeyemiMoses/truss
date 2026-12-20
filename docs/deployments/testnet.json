@@ -64,7 +64,14 @@
     "seedXlmWethTx": "https://stellar.expert/explorer/testnet/tx/ea39e2634d3b7401f08180316275160d6f445a9ce220baf0bdaf7c41860cbe71",
     "seedXlmWbtcTx": "https://stellar.expert/explorer/testnet/tx/8bbc1bc4e1200048b474dada8d67a2d50e19146893293eddd277807dbe9cb138",
     "seedUsdcWethTx": "https://stellar.expert/explorer/testnet/tx/0369a64c17ba442d99dfbb7b320e9873d4023ce7ce09ae0b1e9d1627bfe3a9bb",
-    "seedUsdcWbtcTx": "https://stellar.expert/explorer/testnet/tx/b9686dced918eadbceb004a08d8e6f0ca1bc676053620c1ce4a5e892658bc2fd"
+    "seedUsdcWbtcTx": "https://stellar.expert/explorer/testnet/tx/b9686dced918eadbceb004a08d8e6f0ca1bc676053620c1ce4a5e892658bc2fd",
+    "factoryOperatorUpgradeTx": "https://stellar.expert/explorer/testnet/tx/f2f568f1d4a9ff3ff696576d9ae1dcf6695e568142428cf0f915969b07f54111",
+    "e2eSetOperatorTx": "https://stellar.expert/explorer/testnet/tx/bbe1dbe35fa173bd49a7fd7ade3326c71a190106ddbe6fd08a21f29aa43091f7",
+    "e2eMcpOperatorDeployTx": "https://stellar.expert/explorer/testnet/tx/0c55d297f533bca91fcd1c285ad4d9e68e963644b12efceeadc2552bdd163fa7",
+    "e2eRevokeOperatorTx": "https://stellar.expert/explorer/testnet/tx/148828e262ecd8f38fd8f8d6bf40229fefdd19f31ab35a68244dce04d9f45730",
+    "e2eBorrowToUsdcTx": "https://stellar.expert/explorer/testnet/tx/2f5f7c234fc23c6cda2cc47df8d7022d8f3403676112786579f18cd127bbfd1b",
+    "e2eRepayWithUsdcTx": "https://stellar.expert/explorer/testnet/tx/49c14597df534d81f59c85d4d85557a26d23a345d0669c424c12cd6f2ae95275",
+    "e2eX402PaidTx": "https://stellar.expert/explorer/testnet/tx/52887b4766c37ac4ef5821749d890645cb47a01288aaa84e66475487a3bd293d"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,
