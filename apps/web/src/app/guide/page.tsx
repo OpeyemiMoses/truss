@@ -16,6 +16,7 @@ const TOC: TocItem[] = [
   { id: "create-strategy", label: "Build a Strategy" },
   { id: "deposit-deploy", label: "Deposit & Deploy" },
   { id: "rebalance-exit", label: "Rebalance & Withdraw" },
+  { id: "ai-agents", label: "AI Agent Access (MCP)" },
   { id: "borrow-trss", label: "Borrow & Repay TRSS" },
   { id: "swap-reserve", label: "Swap & Stability Reserve" },
 ];
@@ -191,38 +192,107 @@ export default function UserGuidePage() {
         </ul>
       </section>
 
-      {/* SECTION 5: BORROW & REPAY TRSS */}
+      {/* SECTION 5: AI AGENT ACCESS (MCP) */}
+      <section id="ai-agents" className="scroll-mt-32 space-y-5 pt-8 border-t border-[#E4E6E9]">
+        <h2 className="text-[24px] font-normal tracking-[-0.02em] text-[#090A0D]">
+          Delegate Maintenance to an AI Agent (MCP)
+        </h2>
+        <p>
+          You can delegate routine vault upkeep to an AI coding or trading agent (such as Claude
+          Code, Codex, Cursor, or Antigravity) using TRUSS&apos;s scoped on-chain{" "}
+          <strong>Operator</strong> role and live MCP endpoint at{" "}
+          <code className="font-mono text-[13px] bg-[#F3F4F5] px-1.5 py-0.5 rounded-[6px]">
+            /api/mcp
+          </code>
+          .
+        </p>
+
+        <ol className="space-y-3 list-decimal pl-5">
+          <li>
+            <strong>Prepare a separate agent address:</strong> Generate or copy a dedicated Stellar
+            public key (<code className="font-mono text-[13px]">G...</code>) for your agent (for
+            example, a second Freighter account or a CLI keypair). Never paste your main wallet&apos;s
+            secret key (<code className="font-mono text-[13px]">S...</code>).
+          </li>
+          <li>
+            <strong>Delegate from your vault:</strong> Expand your strategy on the{" "}
+            <strong>Vaults</strong> tab, click <strong>Configure</strong> next to{" "}
+            <strong>AI Agent Access (MCP)</strong>, paste the agent&apos;s{" "}
+            <code className="font-mono text-[13px]">G...</code> public key, pick an{" "}
+            <strong>Auto-Expiry</strong> (1, 7, or 30 days), and click{" "}
+            <strong>Delegate Scoped Operator</strong>. Your main wallet signs and pays the fee, so
+            the agent address does not need XLM just to be registered.
+          </li>
+          <li>
+            <strong>Fund a small gas balance when running the agent:</strong> When your agent later
+            submits deploy or rebalance transactions on your behalf, its{" "}
+            <code className="font-mono text-[13px]">G...</code> address only needs a tiny amount of
+            XLM (1 to 2 XLM, or free Testnet XLM via Friendbot) to pay Stellar network fees. Your
+            strategy funds stay inside your vault contract.
+          </li>
+          <li>
+            <strong>Connect your MCP client:</strong> Point Claude Code, Codex, Cursor, or
+            Antigravity to{" "}
+            <code className="font-mono text-[13px] bg-[#F3F4F5] px-1.5 py-0.5 rounded-[6px]">
+              https://truss-bice.vercel.app/api/mcp
+            </code>{" "}
+            to inspect live markets, read vault portfolios, optimize splits, and build scoped
+            operator transactions.
+          </li>
+          <li>
+            <strong>Revoke anytime:</strong> Click <strong>Revoke</strong> next to{" "}
+            <strong>AI Agent Access (MCP)</strong> at any time to immediately cut off access
+            on-chain, or let the auto-expiry ledger deadline lapse automatically.
+          </li>
+        </ol>
+
+        <div className="rounded-[16px] border border-[#E4E6E9] bg-[#FAFAFC] p-4 text-[13.5px] text-[#525560]">
+          <strong className="text-[#090A0D]">Enforced in Soroban:</strong> A delegated operator can
+          only deploy idle vault balances, prepare rebalances, and (if checked) adjust allowlisted
+          venue weights while collateral is unlocked. It can never withdraw or redeem shares,
+          transfer tokens out, lock collateral, or borrow TRSS.
+        </div>
+      </section>
+
+      {/* SECTION 6: BORROW & REPAY TRSS */}
       <section id="borrow-trss" className="scroll-mt-32 space-y-5 pt-8 border-t border-[#E4E6E9]">
         <h2 className="text-[24px] font-normal tracking-[-0.02em] text-[#090A0D]">
-          Borrow &amp; Repay TRSS
+          Borrow &amp; Repay TRSS (or USDC)
         </h2>
         <p>
           Open the <strong>Borrow</strong> tab (or click <strong>Borrow TRSS</strong> directly from
-          any strategy card) to unlock dollar liquidity without selling your yielding vault shares.
+          any strategy card) to unlock dollar liquidity in either{" "}
+          <code className="font-mono text-[13px] bg-[#F3F4F5] px-1.5 py-0.5 rounded-[6px]">TRSS</code>{" "}
+          or{" "}
+          <code className="font-mono text-[13px] bg-[#F3F4F5] px-1.5 py-0.5 rounded-[6px]">USDC</code>{" "}
+          without selling your yielding vault shares.
         </p>
 
         <ol className="space-y-3 list-decimal pl-5">
           <li>
             <strong>Select your vault:</strong> Click a vault card on the left or pick it from the
             dropdown. Review the live <strong>Oracle &amp; Risk Guards</strong> card confirming
-            Reflector freshness and Risk Class 1 parameters (65% Max LTV, 75% Liquidation, 5%
-            Haircut, 4.0% annual rate).
+            Reflector Spot vs. 30-minute TWAP consensus and Risk Class 1 parameters (65% Max LTV,
+            75% Liquidation, 5% Haircut, 4.0% annual rate).
           </li>
           <li>
-            <strong>Simulate your position:</strong> Enter shares to lock and TRSS to borrow. The
-            live simulator previews your <strong>Projected Health Factor</strong>, LTV bar,
-            liquidation buffer, and <strong>Net Carry</strong> (vault APY minus 4.0% borrow fee).
+            <strong>Choose receive asset &amp; simulate:</strong> Pick whether you want to receive{" "}
+            <strong>TRSS</strong> directly or auto-convert into <strong>USDC</strong> via
+            Soroswap. Enter shares to lock and amount to borrow to preview your{" "}
+            <strong>Projected Health Factor</strong>, LTV bar, liquidation buffer, and{" "}
+            <strong>Net Carry</strong> (vault APY minus 4.0% borrow fee).
           </li>
           <li>
-            <strong>Lock &amp; Borrow:</strong> Click <strong>Lock Collateral &amp; Borrow TRSS</strong>{" "}
+            <strong>Lock &amp; Borrow:</strong> Click <strong>Lock Collateral &amp; Borrow</strong>{" "}
             and sign in Freighter. Your vault shares move into{" "}
             <code className="font-mono text-[13px]">trss_cdp</code> custody while continuing to
-            earn yield, and minted TRSS arrives immediately in your wallet.
+            earn yield, and minted TRSS (or converted USDC) arrives immediately in your wallet.
           </li>
           <li>
             <strong>Repay &amp; Unlock:</strong> Switch to <strong>Repay &amp; Unlock</strong>,
-            click <strong>Max</strong> on shares and TRSS to close the position cleanly, and sign
-            once to burn debt and unlock 100% of your shares.
+            choose whether to repay with <strong>TRSS</strong> or <strong>USDC</strong>, click{" "}
+            <strong>Max</strong> on shares and debt to close cleanly, and confirm to burn debt and
+            unlock 100% of your shares.
           </li>
         </ol>
       </section>

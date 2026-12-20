@@ -329,7 +329,8 @@ export default function DocsPage() {
             On-Chain Scoped Operator Delegation (Zero Wallet Custody Risk)
           </div>
           <p className="text-[#525560]">
-            Vault owners can authorize a dedicated, expiring AI Agent operator key via{" "}
+            Vault owners can authorize a separate, expiring AI Agent public key (
+            <code className="font-mono text-[12.5px]">G...</code>) via{" "}
             <code className="font-mono text-[12.5px]">set_operator(operator, allow_allocation_edits, expires_at_ledger)</code>{" "}
             from the Vaults tab, and kill access in one click via{" "}
             <code className="font-mono text-[12.5px]">revoke_operator()</code>. Enforced directly
@@ -339,6 +340,29 @@ export default function DocsPage() {
             optionally <code className="font-mono text-[12.5px]">operator_set_allocations</code>{" "}
             when collateral is unlocked. It can never withdraw, transfer shares, or borrow TRSS.
           </p>
+          <ul className="space-y-1.5 list-disc pl-5 text-[13.5px] text-[#525560]">
+            <li>
+              <strong>What address to paste:</strong> Use a dedicated Stellar public key (
+              <code className="font-mono text-[12.5px]">G...</code>) controlled by your agent,
+              never your main wallet&apos;s secret key (
+              <code className="font-mono text-[12.5px]">S...</code>).
+            </li>
+            <li>
+              <strong>Gas fees only:</strong> Your main wallet pays to register the operator
+              on-chain. When the agent executes rebalances later, the operator address only needs
+              1 to 2 XLM for Stellar transaction fees; it never holds vault funds.
+            </li>
+            <li>
+              <strong>Step-by-step walkthrough:</strong> See{" "}
+              <Link
+                href="/guide#ai-agents"
+                className="text-[#090A0D] underline decoration-[#CFD2D6] underline-offset-4 hover:decoration-[#090A0D]"
+              >
+                How to Use TRUSS: AI Agent Access (MCP)
+              </Link>
+              .
+            </li>
+          </ul>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

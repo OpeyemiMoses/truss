@@ -938,22 +938,30 @@ export function VaultsTab({
                     {v.supportsOperator && agentPanelVaultId === v.vaultId && (
                       <div className="rounded-xl bg-[#F4F5F8] border border-black/[0.08] p-4 space-y-3.5 text-[12px]">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <label className="sm:col-span-2 space-y-1">
-                            <span className="text-[11.5px] font-medium text-[#525560]">
-                              Operator Public Key (Stellar G...)
-                            </span>
+                          <div className="sm:col-span-2 space-y-1">
+                            <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#525560]">
+                              <span>Operator Public Key (Stellar G...)</span>
+                              <InfoTip
+                                align="left"
+                                text="Paste a separate Stellar public address (G...) owned by your AI agent, never a secret key (S...). Your main wallet signs to register it; the operator only needs a small XLM balance (1 to 2 XLM) later to pay network fees when executing rebalances."
+                              />
+                            </div>
                             <input
                               type="text"
                               value={operatorAddrInput}
                               onChange={(e) => setOperatorAddrInput(e.target.value)}
-                              placeholder="G... (dedicated agent keypair)"
+                              placeholder="G... (separate agent public address)"
                               className="w-full rounded-[10px] border border-black/[0.12] bg-white px-3 py-2 font-mono text-[12px] text-[#090A0D] focus:border-[#090A0D] focus:outline-none"
                             />
-                          </label>
-                          <label className="space-y-1">
-                            <span className="text-[11.5px] font-medium text-[#525560]">
-                              Auto-Expiry
-                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#525560]">
+                              <span>Auto-Expiry</span>
+                              <InfoTip
+                                align="right"
+                                text="On-chain ledger deadline after which this agent's permissions expire automatically. You can also click Revoke at any time."
+                              />
+                            </div>
                             <select
                               value={expiryDays}
                               onChange={(e) => setExpiryDays(Number(e.target.value))}
@@ -963,7 +971,7 @@ export function VaultsTab({
                               <option value={7}>7 days</option>
                               <option value={30}>30 days</option>
                             </select>
-                          </label>
+                          </div>
                         </div>
 
                         <label className="flex items-center gap-2 text-[12px] text-[#3F424D] cursor-pointer">
