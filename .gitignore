@@ -5,8 +5,8 @@ node_modules/
 # Build outputs
 .next/
 dist/
-build/
-out/
+/build/
+/out/
 target/
 *.wasm
 test_snapshots/

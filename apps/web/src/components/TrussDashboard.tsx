@@ -721,8 +721,18 @@ export function TrussDashboard() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const built = await buildRes.json();
-    if (!buildRes.ok) {
+    const buildText = await buildRes.text();
+    let built: { unsignedXdr?: string; message?: string } = {};
+    try {
+      built = JSON.parse(buildText) as { unsignedXdr?: string; message?: string };
+    } catch {
+      throw new Error(
+        buildRes.status === 404
+          ? "Transaction builder endpoint is temporarily unavailable. Please refresh and retry."
+          : `Server returned an unexpected response (${buildRes.status}). Please retry.`
+      );
+    }
+    if (!buildRes.ok || !built.unsignedXdr) {
       throw new Error(built.message || "Unable to prepare transaction.");
     }
 
@@ -741,7 +751,19 @@ export function TrussDashboard() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ signedXdr: signed.signedTxXdr }),
     });
-    const submitted = await submitRes.json();
+    const submitText = await submitRes.text();
+    let submitted: { status?: string; message?: string; explorerUrl?: string | null } = {};
+    try {
+      submitted = JSON.parse(submitText) as {
+        status?: string;
+        message?: string;
+        explorerUrl?: string | null;
+      };
+    } catch {
+      throw new Error(
+        `Transaction submit returned an unexpected response (${submitRes.status}). Please check Activity.`
+      );
+    }
     if (!submitRes.ok || submitted.status !== "SUCCESS") {
       throw new Error(submitted.message || "Transaction did not confirm.");
     }
