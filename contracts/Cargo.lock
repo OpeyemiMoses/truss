@@ -1939,6 +1939,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "truss_cdp_router"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "truss_core"
 version = "0.1.0"
 dependencies = [

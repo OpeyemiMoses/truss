@@ -419,8 +419,8 @@ export function BorrowTab({
                     align="left"
                     text={
                       borrowMode === "borrow"
-                        ? "TRSS mints directly in 1 transaction. Choosing USDC mints TRSS and auto-swaps to USDC via Soroswap in a 2-step flow."
-                        : "TRSS repays 1:1 directly. Choosing USDC auto-swaps USDC to TRSS via Soroswap first, then burns TRSS and unlocks your shares."
+                        ? "TRSS mints directly in 1 transaction. Choosing USDC atomically borrows TRSS and swaps to USDC via Soroswap in 1 single signature."
+                        : "TRSS repays 1:1 directly. Choosing USDC atomically swaps USDC to TRSS, burns your debt, and unlocks your shares in 1 single signature."
                     }
                   />
                 </div>

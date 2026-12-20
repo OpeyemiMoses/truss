@@ -208,6 +208,27 @@ export type TrussTxAction =
       releaseShares: string;
     }
   | {
+      type: "cdp_borrow_and_swap";
+      sourceAddress: string;
+      vaultId: string;
+      shares: string;
+      trssAmount: string;
+      path: string[];
+      minAmountOut?: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
+      type: "cdp_swap_and_repay";
+      sourceAddress: string;
+      vaultId: string;
+      path: string[];
+      amountIn: string;
+      minTrssOut?: string;
+      repayTrssAmount: string;
+      releaseShares: string;
+      deadlineSecondsFromNow?: number;
+    }
+  | {
       type: "cdp_redeem_from_reserve";
       sourceAddress: string;
       trssAmount: string;
@@ -506,6 +527,43 @@ function buildOperationForAction(action: TrussTxAction, latestLedger = 0): xdr.O
         nativeToScVal(BigInt(action.trssAmount), { type: "i128" }),
         nativeToScVal(BigInt(action.releaseShares), { type: "i128" })
       );
+
+    case "cdp_borrow_and_swap": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCdpRouter).call(
+        "borrow_and_swap",
+        new Address(action.sourceAddress).toScVal(),
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp).toScVal(),
+        new Address(action.vaultId).toScVal(),
+        nativeToScVal(BigInt(action.shares), { type: "i128" }),
+        nativeToScVal(BigInt(action.trssAmount), { type: "i128" }),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        xdr.ScVal.scvVec(action.path.map((p) => new Address(p).toScVal())),
+        nativeToScVal(BigInt(action.minAmountOut ?? "1"), { type: "i128" }),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
+
+    case "cdp_swap_and_repay": {
+      const deadline = BigInt(
+        Math.floor(Date.now() / 1000) + (action.deadlineSecondsFromNow ?? 600)
+      );
+      return new Contract(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCdpRouter).call(
+        "swap_and_repay",
+        new Address(action.sourceAddress).toScVal(),
+        new Address(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp).toScVal(),
+        new Address(action.vaultId).toScVal(),
+        new Address(VERIFIED_TESTNET_PROTOCOLS.soroswap.router).toScVal(),
+        xdr.ScVal.scvVec(action.path.map((p) => new Address(p).toScVal())),
+        nativeToScVal(BigInt(action.amountIn), { type: "i128" }),
+        nativeToScVal(BigInt(action.minTrssOut ?? "1"), { type: "i128" }),
+        nativeToScVal(BigInt(action.repayTrssAmount), { type: "i128" }),
+        nativeToScVal(BigInt(action.releaseShares), { type: "i128" }),
+        nativeToScVal(deadline, { type: "u64" })
+      );
+    }
 
     case "cdp_redeem_from_reserve":
       return new Contract(DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp).call(

@@ -1804,32 +1804,24 @@ export function TrussDashboard() {
             );
           }
           const borrowRaw = BigInt(Math.round(trssAmt * 1e7));
-          await buildSignSubmitStep(
+          const res = await buildSignSubmitStep(
             {
-              type: "cdp_lock_and_borrow",
+              type: "cdp_borrow_and_swap",
               sourceAddress: walletAddress,
               vaultId: borrowVaultId,
               shares: sharesRaw.toString(),
               trssAmount: borrowRaw.toString(),
-            },
-            "Step 1/2 (Borrow TRSS): "
-          );
-          const swapRes = await buildSignSubmitStep(
-            {
-              type: "soroswap_direct_swap",
-              sourceAddress: walletAddress,
               path: [
                 DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken,
                 VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
               ],
-              amountIn: borrowRaw.toString(),
-              amountOutMin: "1",
+              minAmountOut: "1",
             },
-            "Step 2/2 (Convert TRSS to USDC): "
+            "Borrowing & converting to USDC: "
           );
           setTxState("confirmed");
-          setTxMessage(`Borrowed ${trssAmt} TRSS and converted directly to USDC.`);
-          setTxExplorerUrl(swapRes.explorerUrl);
+          setTxMessage(`Borrowed ${trssAmt} TRSS and converted directly to USDC in one transaction.`);
+          setTxExplorerUrl(res.explorerUrl);
           await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
         } catch (err) {
           setTxState("error");
@@ -1903,13 +1895,13 @@ export function TrussDashboard() {
         setTxState("busy");
         setTxExplorerUrl(null);
         setWalletError(null);
-        let currentStep: "soroswap_direct_swap" | "cdp_repay_and_release" = "soroswap_direct_swap";
         try {
           const targetTrssRaw =
             debtRaw > 0n && repayRaw * 1000n >= debtRaw * 995n ? debtRaw + 80_000n : repayRaw;
           const neededTrssRaw =
             targetTrssRaw > walletTrssRaw ? targetTrssRaw - walletTrssRaw : 0n;
 
+          let usdcInRaw = 0n;
           if (neededTrssRaw > 0n) {
             const trssUsdcPeg = (marketData?.trssProtocol?.pegMarkets ?? []).find((m) =>
               m.quoteSymbol.includes("USDC")
@@ -1918,7 +1910,6 @@ export function TrussDashboard() {
             const reserveIn = BigInt(trssUsdcPeg?.quoteReserve ?? "0");
             const spotPrice = trssUsdcPeg ? Number(trssUsdcPeg.spotPriceUsd) : 1.0;
 
-            let usdcInRaw: bigint;
             if (reserveOut > neededTrssRaw && reserveIn > 0n) {
               // Exact Soroswap constant-product getAmountIn (0.3% fee) + 1.5% buffer
               const exactIn =
@@ -1926,7 +1917,9 @@ export function TrussDashboard() {
               usdcInRaw = (exactIn * 1015n) / 1000n;
             } else {
               const safeSpot = Number.isFinite(spotPrice) && spotPrice > 0 ? spotPrice : 1.0;
-              usdcInRaw = BigInt(Math.max(100_000, Math.ceil((Number(neededTrssRaw) / 1e7) * safeSpot * 1.05 * 1e7)));
+              usdcInRaw = BigInt(
+                Math.max(100_000, Math.ceil((Number(neededTrssRaw) / 1e7) * safeSpot * 1.05 * 1e7))
+              );
             }
 
             const walletUsdcRaw = BigInt(
@@ -1940,40 +1933,33 @@ export function TrussDashboard() {
                 `Need ~${needStr} USDC to buy back ${trssStr} TRSS via Soroswap (you have ${haveStr} USDC). Swap a little XLM to USDC on the Swap tab first, or repay a smaller amount.`
               );
             }
-
-            await buildSignSubmitStep(
-              {
-                type: "soroswap_direct_swap",
-                sourceAddress: walletAddress,
-                path: [
-                  VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
-                  DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken,
-                ],
-                amountIn: usdcInRaw.toString(),
-                amountOutMin: neededTrssRaw.toString(),
-              },
-              "Step 1/2 (Swap USDC to TRSS): "
-            );
           }
 
-          currentStep = "cdp_repay_and_release";
           const repayRes = await buildSignSubmitStep(
             {
-              type: "cdp_repay_and_release",
+              type: "cdp_swap_and_repay",
               sourceAddress: walletAddress,
               vaultId: borrowVaultId,
-              trssAmount: targetTrssRaw.toString(),
+              path: [
+                VERIFIED_TESTNET_TOKENS.BLEND_USDC.contractId,
+                DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken,
+              ],
+              amountIn: usdcInRaw.toString(),
+              minTrssOut: neededTrssRaw.toString(),
+              repayTrssAmount: targetTrssRaw.toString(),
               releaseShares: releaseRaw.toString(),
             },
-            neededTrssRaw > 0n ? "Step 2/2 (Repay & Unlock Shares): " : "Repaying & Unlocking Shares: "
+            "Repaying with USDC & unlocking shares: "
           );
           setTxState("confirmed");
-          setTxMessage("Converted USDC to TRSS, repaid debt, and unlocked collateral shares.");
+          setTxMessage(
+            "Converted USDC, repaid TRSS debt, and unlocked collateral shares in one transaction."
+          );
           setTxExplorerUrl(repayRes.explorerUrl);
           await Promise.all([loadUserPortfolio(walletAddress), loadMarkets()]);
         } catch (err) {
           setTxState("error");
-          setTxMessage(formatFriendlyError(err, currentStep));
+          setTxMessage(formatFriendlyError(err, "cdp_repay_and_release"));
         }
         return;
       }

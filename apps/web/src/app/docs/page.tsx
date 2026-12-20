@@ -464,6 +464,7 @@ curl -H "X-Payment: <STELLAR_TX_HASH>" \\
                 { name: "truss_factory", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussFactory },
                 { name: "trss_token", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssToken },
                 { name: "trss_cdp", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trssCdp },
+                { name: "truss_cdp_router", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.trussCdpRouter },
                 { name: "blend_adapter", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.blendAdapter },
                 { name: "defindex_adapter", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.defindexAdapter },
                 { name: "soroswap_adapter", id: DEPLOYED_TRUSS_TESTNET_CONTRACTS.soroswapAdapter },

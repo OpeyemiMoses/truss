@@ -6,6 +6,7 @@ members = [
   "truss_strategy_vault",
   "trss_token",
   "trss_cdp",
+  "truss_cdp_router",
   "adapters/blend_adapter",
   "adapters/defindex_adapter",
   "adapters/soroswap_adapter",
