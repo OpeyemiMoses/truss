@@ -17,6 +17,8 @@
     "multi_venue_strategy_vault": "CDTMQQQP4NTTHLDWTNNZZ5EQJ6ZUSAFPYJ3F5Y37N6Q676YVMCOMZVDL",
     "trss_token": "CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL",
     "trss_cdp": "CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347",
+    "truss_cdp_router": "CATFW65VJ72HPLKD7T7H4O37YPZ2CHOBTB4W34SSOLPWSTPULJUYG2QB",
+    "truss_cdp_router_wasm_hash": "380abd0f60ccdca1f321601e31ed67d83c83ed799e6b57f4640d840df9cac667",
     "cdp_collateral_vault": "CCROOUSQWUMIURBSB2DXTMRXJYCKRKY5A76PPNXK5TDAU3JZAAM6IKEU",
     "liquidation_demo_vault": "CDUEG7ZZZOUCED2ITKJ2VBAQJ3INBA757KHSLD7GQPIBECUR7I54PG2L",
     "liquidity_backing_vault": "CCCJ455B5RTIC2VN5BFRPFD7ERQFXK6OHOPCA24GDANKFSCGHMDSEX45",
@@ -71,7 +73,10 @@
     "e2eRevokeOperatorTx": "https://stellar.expert/explorer/testnet/tx/148828e262ecd8f38fd8f8d6bf40229fefdd19f31ab35a68244dce04d9f45730",
     "e2eBorrowToUsdcTx": "https://stellar.expert/explorer/testnet/tx/2f5f7c234fc23c6cda2cc47df8d7022d8f3403676112786579f18cd127bbfd1b",
     "e2eRepayWithUsdcTx": "https://stellar.expert/explorer/testnet/tx/49c14597df534d81f59c85d4d85557a26d23a345d0669c424c12cd6f2ae95275",
-    "e2eX402PaidTx": "https://stellar.expert/explorer/testnet/tx/52887b4766c37ac4ef5821749d890645cb47a01288aaa84e66475487a3bd293d"
+    "e2eX402PaidTx": "https://stellar.expert/explorer/testnet/tx/52887b4766c37ac4ef5821749d890645cb47a01288aaa84e66475487a3bd293d",
+    "truss_cdp_router": "https://stellar.expert/explorer/testnet/contract/CATFW65VJ72HPLKD7T7H4O37YPZ2CHOBTB4W34SSOLPWSTPULJUYG2QB",
+    "atomicBorrowAndSwapUsdcTx": "https://stellar.expert/explorer/testnet/tx/9c4ed323aabd23677a438f6acf26ee62ea5391cd8e9ff40be7a90ffa3fbdc6ef",
+    "atomicSwapAndRepayUsdcTx": "https://stellar.expert/explorer/testnet/tx/f57b6bf3e0922e702305aad493b44724f5b8db2d1a45393b31db4890f9694573"
   },
   "liveVerification": {
     "isValidVaultProvenance": true,

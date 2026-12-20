@@ -67,6 +67,7 @@ All contracts, WASM hashes, and transactions below are live on **Stellar Testnet
 | `truss_factory` | Deterministic vault deployer, `is_valid_vault` provenance & shared WASM upgrades | [`CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S`](https://stellar.expert/explorer/testnet/contract/CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S) |
 | `trss_token` | SEP-41 TRUSS Dollar (minting restricted exclusively to `trss_cdp`) | [`CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL`](https://stellar.expert/explorer/testnet/contract/CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL) |
 | `trss_cdp` | Collateral custody, 4.0% interest accrual, borrow/repay, reserve & liquidations | [`CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347`](https://stellar.expert/explorer/testnet/contract/CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347) |
+| `truss_cdp_router` | Stateless 1-click atomic `borrow_and_swap` and interest-drift-safe `swap_and_repay` router | [`CATFW65VJ72HPLKD7T7H4O37YPZ2CHOBTB4W34SSOLPWSTPULJUYG2QB`](https://stellar.expert/explorer/testnet/contract/CATFW65VJ72HPLKD7T7H4O37YPZ2CHOBTB4W34SSOLPWSTPULJUYG2QB) |
 | `blend_adapter` | Blend v2 pool supply, withdraw & live `b_rate` valuation | [`CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4`](https://stellar.expert/explorer/testnet/contract/CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4) |
 | `defindex_adapter` | DeFindex vault deposit, withdraw & share valuation | [`CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54`](https://stellar.expert/explorer/testnet/contract/CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54) |
 | `soroswap_adapter` | Stateless Soroswap router swap execution | [`CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH`](https://stellar.expert/explorer/testnet/contract/CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH) |
@@ -87,8 +88,8 @@ Active `truss_strategy_vault` WASM hash on `truss_factory`: `373a359c9b2063f1d17
 | Delegate Scoped AI Operator | Owner authorized expiring MCP operator on vault `CAXSDK...Y66P` (`set_operator`) | [`bbe1dbe3...`](https://stellar.expert/explorer/testnet/tx/bbe1dbe35fa173bd49a7fd7ade3326c71a190106ddbe6fd08a21f29aa43091f7) |
 | MCP Scoped Operator Deploy | Delegated AI agent deployed idle funds via `/api/mcp` without owner signature (`vault_redeem` hard-blocked) | [`0c55d297...`](https://stellar.expert/explorer/testnet/tx/0c55d297f533bca91fcd1c285ad4d9e68e963644b12efceeadc2552bdd163fa7) |
 | Revoke AI Operator | Owner killed operator access in 1 click (`revoke_operator`); subsequent operator call rejected | [`148828e2...`](https://stellar.expert/explorer/testnet/tx/148828e262ecd8f38fd8f8d6bf40229fefdd19f31ab35a68244dce04d9f45730) |
-| Borrow & Receive `USDC` | Auto-enabled USDC trustline, borrowed `1.00 TRSS`, and converted directly to `USDC` | [`2f5f7c23...`](https://stellar.expert/explorer/testnet/tx/2f5f7c234fc23c6cda2cc47df8d7022d8f3403676112786579f18cd127bbfd1b) |
-| Repay with `USDC` & Unlock | Swapped `USDC -> TRSS`, burned full debt, and released 100% of locked shares | [`49c14597...`](https://stellar.expert/explorer/testnet/tx/49c14597df534d81f59c85d4d85557a26d23a345d0669c424c12cd6f2ae95275) |
+| 1-Click Atomic Borrow -> `USDC` | Single-signature `truss_cdp_router.borrow_and_swap` (locks collateral, mints `TRSS`, delivers `USDC`) | [`9c4ed323...`](https://stellar.expert/explorer/testnet/tx/9c4ed323aabd23677a438f6acf26ee62ea5391cd8e9ff40be7a90ffa3fbdc6ef) |
+| 1-Click Atomic Repay with `USDC` | Single-signature `truss_cdp_router.swap_and_repay` (swaps `USDC -> TRSS`, burns exact live debt, unlocks 100% shares) | [`f57b6bf3...`](https://stellar.expert/explorer/testnet/tx/f57b6bf3e0922e702305aad493b44724f5b8db2d1a45393b31db4890f9694573) |
 | Create 6-Venue Strategy Vault | Deployed isolated personal vault spanning all 6 Blend + DeFindex markets | [`3ec0e639...`](https://stellar.expert/explorer/testnet/tx/3ec0e639a4ce16ada8064d683fd90d91ab46011e587eab650af199f4d786d637) |
 | 1-Tap `deposit_and_convert` | Single `30 XLM` deposit auto-swapped into `USDC`, `wETH`, and `wBTC` inside vault | [`27c7460a...`](https://stellar.expert/explorer/testnet/tx/27c7460aa380dde8c640f81d70b01baac7aa05fd81bb081c6355ab8e16a0dfb5) |
 | 1-Tx `deploy_all_idle` | Deployed all 6 venues across Blend v2 and DeFindex in one atomic transaction | [`961e68fc...`](https://stellar.expert/explorer/testnet/tx/961e68fc90f5835a1ffc30290d2b156d13c815fa758a586afafc1504d48732cc) |
@@ -130,7 +131,7 @@ Stellar DeFi offers strong foundational primitives (Blend v2 lending pools, DeFi
 TRUSS connects three composable Soroban layers into one self-custodial experience:
 
 1. **Isolated Personal Yield Vaults (`truss_factory` + `truss_strategy_vault`):** Each user deploys a personal, factory-verified vault holding SEP-41 strategy shares. A single `XLM` or `USDC` deposit auto-converts inside the vault via Soroswap and deploys across up to 6 live Blend v2 and DeFindex markets in two total signatures, with zero manual trustlines.
-2. **Collateralized `TRSS` / `USDC` Liquidity (`trss_cdp` + `trss_token`):** Because `truss_factory` proves vault provenance and instant-liquidity eligibility, users lock earning shares to borrow at a predictable 4.0% rate (receiving `TRSS` directly or converting to `USDC` in a guided 2-step flow, and repaying in either `TRSS` or `USDC`) while 100% of underlying Blend and DeFindex yield keeps accruing.
+2. **Collateralized `TRSS` / `USDC` Liquidity (`trss_cdp` + `trss_token` + `truss_cdp_router`):** Because `truss_factory` proves vault provenance and instant-liquidity eligibility, users lock earning shares to borrow at a predictable 4.0% rate (receiving `TRSS` or swapping atomically to `USDC` in **1 single Freighter signature**, and repaying with `TRSS` or `USDC` in **1 atomic signature**) while 100% of underlying Blend and DeFindex yield keeps accruing.
 3. **Non-Custodial AI Agent Infrastructure (Scoped `Operator` + `/api/mcp` + `/api/x402/intel`):** Vault owners can grant expiring, revocable Soroban `Operator` permissions so AI agents connected over MCP can deploy idle funds and rebalance drift without ever having permission to withdraw, transfer shares, or borrow.
 
 ---
@@ -149,23 +150,27 @@ TRUSS connects three composable Soroban layers into one self-custodial experienc
 - **How it works:** Reads live Blend v2 3-slope utilization curves and DeFindex rates on-chain, computes deterministic risk tiers (`Low`, `Moderate`, `Elevated`) factoring in utilization squeeze and asset volatility, and powers one-click **Auto-Optimize** (`Conservative`, `Balanced`, `Max Yield`) plus shareable blueprint links (`/app?strategy=...`).
 - **Why it matters:** Gives depositors transparent risk context alongside live APYs and lets curators or DAO treasuries share reproducible allocations.
 
-### 4. Collateralized Borrowing & Repayment in `TRSS` or `USDC`
-- **How it works:** `trss_cdp` locks factory-verified shares at 5% collateral haircut, 65% Max LTV, 75% liquidation threshold, and 4.0% fixed APR with live monthly net-carry simulation. Borrowers can toggle **Receive Asset: `TRSS` | `USDC`** and **Repay With: `TRSS` | `USDC`** right inside the Borrow tab via live 2-step Soroswap conversion.
-- **Why it matters:** Keeps predictable, lender-independent 4.0% on-chain credit under the hood while giving borrowers direct `USDC` entry and repayment ergonomics.
+### 4. 1-Click Atomic Borrowing & Repayment in `TRSS` or `USDC`
+- **How it works:** `trss_cdp` locks factory-verified shares at 5% collateral haircut, 65% Max LTV, 75% liquidation threshold, and 4.0% fixed APR with live monthly net-carry simulation. Borrowers can toggle **Receive Asset: `TRSS` | `USDC`** and **Repay With: `TRSS` | `USDC`** right inside the Borrow tab; `truss_cdp_router` bundles Soroswap conversion and CDP borrow/repay into **1 single atomic transaction**, computing exact live accrued debt at execution time so repayments never fail from per-second interest drift.
+- **Why it matters:** Keeps predictable, lender-independent 4.0% on-chain credit under the hood while giving borrowers true 1-click `USDC` entry and repayment with zero half-way stuck states.
 
-### 5. On-Chain Spot vs. 30m TWAP Oracle Consensus Guard
+### 5. Pre-Flight Gas, Balance & Live USD Allocation Guards
+- **How it works:** Every vault allocation row displays live `$USD` placement alongside token balances and target vs. actual percentages. Across Vaults, Borrow, and Swap, live pre-flight checks verify the `0.50 XLM` Stellar network fee reserve, exact token balances, constant-product Soroswap `USDC` needed, free/locked shares, and `65%` Max LTV before Freighter ever opens.
+- **Why it matters:** Prevents silent failures and wasted signatures by surfacing exact balance shortfalls inline before submission.
+
+### 6. On-Chain Spot vs. 30m TWAP Oracle Consensus Guard
 - **How it works:** Combines on-chain Reflector SEP-40 `lastprice` (`<= 900s` staleness guard) with live 6-round (30-minute) on-chain Reflector TWAP (`prices(asset, 6)`) and live Soroswap AMM pair reserves to compute real-time basis-point spread across `XLM`, `USDC`, `BTC`, and `ETH`.
 - **Why it matters:** Provides pure on-chain oracle resilience with zero reliance on gated third-party HTTP APIs, surfacing volatility deviations immediately on Overview and Borrow.
 
-### 6. Scoped Non-Custodial AI Agent Delegation (`Operator`) & Hosted MCP Server
+### 7. Scoped Non-Custodial AI Agent Delegation (`Operator`) & Hosted MCP Server
 - **How it works:** Vault owners call `set_operator(operator, allow_allocation_edits, expires_at_ledger)` (and `revoke_operator()` anytime) from the Vaults tab. Coding agents (Claude Code, Codex, Cursor, Antigravity) connect to `POST /api/mcp` (7 JSON-RPC 2.0 Streamable HTTP tools) to inspect markets, optimize strategies, deploy idle balances, and rebalance drift strictly inside the vault.
 - **Why it matters:** Brings autonomous AI portfolio management to Stellar without ever exposing owner keys or custody risk.
 
-### 7. Stellar `x402` Machine-Payable Intelligence API (`/api/x402/intel`)
+### 8. Stellar `x402` Machine-Payable Intelligence API (`/api/x402/intel`)
 - **How it works:** Exposes TRUSS's live 6-venue risk matrix, 30m TWAP oracle consensus, and auto-optimized strategy blueprints behind a standards-compliant `HTTP 402 Payment Required` gate verified live against Stellar Testnet Horizon (`>= 0.01 XLM` payment proof via `X-Payment: <tx_hash>`).
 - **Why it matters:** Connects TRUSS directly to Stellar's 2026 machine-payments economy so external AI agents and keeper bots can purchase verified DeFi risk telemetry natively in `XLM`.
 
-### 8. Permissionless Liquidations, Stability Reserve & Protocol 30 Hygiene
+### 9. Permissionless Liquidations, Stability Reserve & Protocol 30 Hygiene
 - **How it works:** Any user can inspect live on-chain `trss_cdp.position_health` and execute `cdp_liquidate` when `HF < 1.00x`, or redeem `TRSS` against `trss_cdp` Stability Reserves (`XLM` / `USDC`). Automated TTL tooling (`scripts/testnet/manage-ttls.mjs`) maintains ~30-day TTLs across all 15 deployed contracts and WASM code entries.
 - **Why it matters:** Keeps solvency open and enforceable while preventing silent Soroban state expiration.
 
@@ -249,6 +254,9 @@ flowchart LR
     StellarPkg --> Factory["truss_factory (Vault Deployer & WASM Hash)"]
     Factory --> Vault["truss_strategy_vault (SEP-41 Vault + Scoped Operator)"]
     StellarPkg --> CDP["trss_cdp (Collateral Custody & Stability Reserve)"]
+    StellarPkg --> CdpRouter["truss_cdp_router (1-Click Atomic USDC Borrow/Repay)"]
+    CdpRouter --> CDP
+    CdpRouter --> Soroswap
     CDP --> TRSS["trss_token (SEP-41 TRSS)"]
 
     Vault --> BlendAdapter["blend_adapter"] --> Blend["Blend v2 Lending Pool"]
@@ -269,12 +277,13 @@ truss/
 │       ├── app/                  # Pages & APIs (/api/live-testnet, /api/mcp, /api/x402/intel, /api/cdp-inspect, /api/tx/*)
 │       ├── components/           # Landing, DocsShell, TrussDashboard + modular dashboard/ tabs & modals
 │       └── lib/                  # Deterministic risk scoring, Auto-Optimizer, 30m TWAP oracle consensus, URL codec
-├── contracts/                    # Rust / Soroban smart contract workspace (8 crates, Protocol 30)
+├── contracts/                    # Rust / Soroban smart contract workspace (9 crates, Protocol 30)
 │   ├── truss_core/               # Token SAC registry, protocol allowlists, roles, pause & staleness config
 │   ├── truss_factory/            # Deterministic isolated vault deployer, is_valid_vault & WASM upgrade registry
 │   ├── truss_strategy_vault/     # SEP-41 strategy shares, NAV, atomic convert/deploy/rebalance/exit, Scoped Operator
 │   ├── trss_token/               # SEP-41 Testnet TRSS token (minter restricted to trss_cdp)
 │   ├── trss_cdp/                 # Collateral custody, 4.0% interest, borrow/repay, reserve & liquidations
+│   ├── truss_cdp_router/         # Stateless 1-click atomic borrow_and_swap & interest-drift-safe swap_and_repay
 │   └── adapters/                 # blend_adapter, defindex_adapter, soroswap_adapter
 ├── packages/stellar/             # Fail-closed Testnet guards, RPC readers, Soroswap quoter, tx builders
 ├── packages/schemas/             # Shared Zod schemas & fixed-point formatters
@@ -399,9 +408,9 @@ pnpm test:security
 ## Roadmap
 
 ### Completed
-- Deployed and verified all 8 Soroban contracts and adapters on Stellar Testnet Protocol 30 with automated ~30-day instance and WASM code TTL maintenance.
-- Enabled all 6 live Blend v2 (`XLM`, `USDC`, `wETH`, `wBTC`) and DeFindex (`XLM`, `USDC`) yield markets with atomic single-asset conversion (`deposit_and_convert`), single-tx multi-venue deploy (`deploy_all_idle`), drift rebalancing, and clean cross-asset exits.
-- Shipped full `TRSS` CDP lifecycle plus guided **Borrow & Repay in `TRSS` or `USDC`**, live monthly net-carry simulation, Stability Reserve redemptions, and permissionless on-chain liquidation inspection/execution.
+- Deployed and verified all 9 Soroban contracts and adapters on Stellar Testnet Protocol 30 (including stateless `truss_cdp_router`) with automated ~30-day instance and WASM code TTL maintenance.
+- Enabled all 6 live Blend v2 (`XLM`, `USDC`, `wETH`, `wBTC`) and DeFindex (`XLM`, `USDC`) yield markets with atomic single-asset conversion (`deposit_and_convert`), single-tx multi-venue deploy (`deploy_all_idle`), live `$USD` placement per allocation, drift rebalancing, and clean cross-asset exits.
+- Shipped full `TRSS` CDP lifecycle plus **1-click atomic Borrow & Repay in `TRSS` or `USDC`** (`truss_cdp_router`), live monthly net-carry simulation, pre-flight gas/balance/LTV guards, Stability Reserve redemptions, and permissionless on-chain liquidation inspection/execution.
 - Added on-chain Reflector Spot vs. 30-minute TWAP consensus guards, deterministic pool risk scoring, Auto-Optimizer (`Conservative`, `Balanced`, `Max Yield`), and shareable strategy blueprint URLs.
 - Upgraded `truss_factory` vault WASM (`373a359c...`) with scoped non-custodial `Operator` delegation, shipped the hosted **Streamable HTTP MCP Server (`/api/mcp`)**, shipped the live **Stellar `x402` Intelligence API (`/api/x402/intel`)**, and built the full `/docs`, `/guide`, `/privacy`, `/policy`, `/disclaimer`, and `/llms.txt` portal.
 
@@ -434,7 +443,7 @@ pnpm test:security
 | `/api/cdp-inspect` | `GET` | Live on-chain `trss_cdp.position_health` lookup for any `vaultId` + `owner` pair (returns collateral USD, debt, Health Factor, and liquidation eligibility) |
 | `/api/mcp` | `GET` / `POST` | Streamable HTTP JSON-RPC 2.0 Model Context Protocol (MCP) server (7 tools) for Claude Code, Codex, Cursor, and Antigravity with scoped non-custodial vault operator execution |
 | `/api/x402/intel` | `GET` | Stellar Testnet HTTP 402 (`x402`) machine-payable risk & yield intelligence API verified live against Horizon (`>= 0.01 XLM` payment proof in `X-Payment` header) |
-| `/api/tx/build` | `POST` | Builds and simulates unsigned Soroban Testnet XDR transactions (`create_strategy_vault`, `vault_deposit_and_convert`, `vault_deploy_all_idle`, `vault_rebalance_prepare`, `vault_prepare_exit`, `vault_redeem`, `vault_set_operator`, `vault_revoke_operator`, `operator_deploy_all_idle`, `operator_rebalance_prepare`, `cdp_lock_and_borrow`, `cdp_repay_and_release`, `cdp_redeem_from_reserve`, `cdp_liquidate`, `soroswap_direct_swap`) |
+| `/api/tx/build` | `POST` | Builds and simulates unsigned Soroban Testnet XDR transactions (`create_strategy_vault`, `vault_deposit_and_convert`, `vault_deploy_all_idle`, `vault_rebalance_prepare`, `vault_prepare_exit`, `vault_redeem`, `vault_set_operator`, `vault_revoke_operator`, `operator_deploy_all_idle`, `operator_rebalance_prepare`, `cdp_lock_and_borrow`, `cdp_repay_and_release`, `cdp_borrow_and_swap`, `cdp_swap_and_repay`, `cdp_redeem_from_reserve`, `cdp_liquidate`, `soroswap_direct_swap`, `add_usdc_trustline`) |
 | `/api/tx/submit` | `POST` | Submits Freighter-signed XDR transactions to Stellar Testnet RPC and polls until ledger finality |
 
 ### Optional Backend Indexer (`services/backend/`)

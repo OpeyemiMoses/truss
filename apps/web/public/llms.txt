@@ -16,11 +16,12 @@
 - Threat Model: docs/security/THREAT_MODEL.md
 - Testnet Integrations: docs/integrations/TESTNET_INTEGRATIONS.md
 
-## Core Architecture (8 Soroban Rust Contracts on Stellar Testnet)
+## Core Architecture (9 Soroban Rust Contracts on Stellar Testnet)
 - truss_core: CAFWJ44LHYZY7YCYSYQIMDIHS43W6YQWYUVJDUSLVRJBXW4PMMAVEEI7
 - truss_factory: CCVIOXPGT7P5HYFNKD55W5ZMS6EYB7S6ZYGNTYRRR2XZ2YA7YSQQXO6S
 - trss_token: CD5KJTRLOLP6LI5OHGCA5SN5FRPHA6DRXMZ6AJPN5MY7DU7OBL35LNPL
 - trss_cdp: CA6LKPX2N6SNOHIIUZP4AQSZWHD44ZX2DZIDQ2NMLSBC3X5REEOXJ347
+- truss_cdp_router: CATFW65VJ72HPLKD7T7H4O37YPZ2CHOBTB4W34SSOLPWSTPULJUYG2QB (stateless 1-click atomic borrow_and_swap and swap_and_repay)
 - blend_adapter: CA4XSLVHQSNMHTD3YAAJNXHUEMJLZVGC7MIZVJ73RZLFAL232FL646Z4
 - defindex_adapter: CC5EH4OKSA4M6S75YM6M5OTCLS7XWC2TYBFKU6EZXFZQVOAE5ZDMQF54
 - soroswap_adapter: CDUEM7WCAVCE62QENWE5UPMQQYZWQZ7MPNSIQ3FGBKLZENSKZQVW34OH
@@ -43,7 +44,7 @@
 - GET /api/cdp-inspect?owner=&vault=: Live on-chain trss_cdp.position_health inspection for any owner/vault pair.
 - GET / POST /api/mcp: Streamable HTTP JSON-RPC 2.0 Model Context Protocol (MCP) server (7 tools) for Claude Code, Codex, Cursor, and Antigravity with scoped non-custodial vault operator execution.
 - GET /api/x402/intel: Stellar Testnet HTTP 402 (x402) machine-payable intelligence feed verified live on Horizon (>= 0.01 XLM payment proof in X-Payment header).
-- POST /api/tx/build: Pre-simulates unsigned Stellar Testnet Soroban transactions (including Borrow/Repay TRSS or USDC, vault_set_operator, vault_revoke_operator, operator_deploy_all_idle, operator_rebalance_prepare).
+- POST /api/tx/build: Pre-simulates unsigned Stellar Testnet Soroban transactions (including 1-click cdp_borrow_and_swap, cdp_swap_and_repay, vault_set_operator, vault_revoke_operator, operator_deploy_all_idle, operator_rebalance_prepare).
 - POST /api/tx/submit: Broadcasts signed Stellar Testnet XDR and polls Soroban RPC until finality.
 
 ## Testnet Pool Provenance Disclosure
